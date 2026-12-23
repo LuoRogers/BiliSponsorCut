@@ -64,7 +64,7 @@ export const PRESET_LIST: PresetConfig[] = [
 
 /**
  * 远程模型基础 URL（目录需包含 model.fp16.onnx 与 tokenizer.json）。
- * 默认指向 Hugging Face 模型仓（公开后即可免 Token 直接下载）。
+ * 默认指向 Hugging Face 模型仓。
  */
 export const DEFAULT_MODEL_BASE_URL =
   "https://huggingface.co/LuoRogers/bilisponsorcut-mmbert-small/resolve/main";

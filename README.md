@@ -135,7 +135,7 @@ npm run build
 
 #### A. 必需：商单检测主模型（约 `157 MiB`）
 
-- **去哪里下载**：Hugging Face 模型仓库 [`LuoRogers/bilisponsorcut-mmbert-small`](https://huggingface.co/LuoRogers/bilisponsorcut-mmbert-small)（模型公开后免登录直接下载；国内网络可将网址中的 `huggingface.co` 替换为 `hf-mirror.com`）。
+- **去哪里下载**：Hugging Face 模型仓库 [`LuoRogers/bilisponsorcut-mmbert-small`](https://huggingface.co/LuoRogers/bilisponsorcut-mmbert-small)（国内网络可将网址中的 `huggingface.co` 替换为 `hf-mirror.com`）。
 - **只需要下载这 2 个文件**：
   | 文件路径 | 大小 | 说明 |
   | --- | :---: | --- |
@@ -169,7 +169,7 @@ npm run build
 
 **大多数有官方字幕或 B 站 AI 字幕的视频不需要这个模型**；只有当你经常看完全没有字幕的视频、想让本地显卡直接听音转写时才需要导入。
 
-- **去哪里下载**：由于官方 `FunAudioLLM/SenseVoiceSmall` / ModelScope `iic/SenseVoiceSmall` 仅提供 PyTorch 原版权重，不包含浏览器 WebGPU 所需的 FP16 ONNX 与 `cmvn.json`，本项目额外提供了按 `sherpa-onnx` 导出布局转换的重打包仓库：[`LuoRogers/sensevoice-small-webgpu-fp16`](https://huggingface.co/LuoRogers/sensevoice-small-webgpu-fp16)（*仓库公开后免登录直接下载；国内网络可将网址中的 `huggingface.co` 替换为 `hf-mirror.com`。本仓库仅作格式转换便利分发，遵循上游 FunASR / SenseVoice 模型许可*）。
+- **去哪里下载**：由于官方 `FunAudioLLM/SenseVoiceSmall` / ModelScope `iic/SenseVoiceSmall` 仅提供 PyTorch 原版权重，不包含浏览器 WebGPU 所需的 FP16 ONNX 与 `cmvn.json`，本项目额外提供了按 `sherpa-onnx` 导出布局转换的重打包仓库：[`LuoRogers/sensevoice-small-webgpu-fp16`](https://huggingface.co/LuoRogers/sensevoice-small-webgpu-fp16)（*国内网络可将网址中的 `huggingface.co` 替换为 `hf-mirror.com`。本仓库仅作格式转换便利分发，遵循上游 FunASR / SenseVoice 模型许可*）。
 - **需要这 3 个文件**：
   | 文件名 | 大小 | 导入按钮（展开「高级」→ `ASR`） |
   | --- | :---: | --- |
@@ -213,8 +213,7 @@ npm run build
 
 - **点击「下载」一直失败或卡住怎么办？**
   1. 确认网络能否访问 `huggingface.co`；国内网络可将 URL 中的 `huggingface.co` 改为 `hf-mirror.com`。
-  2. 如果模型仓尚处于 Private 状态，公开前无法免登录直连下载，请改用手动本地导入。
-  3. 下载超时/中断可直接改用 **方式二（手动本地导入）**。
+  2. 下载超时或中断时，可直接改用 **方式二（手动本地导入）**。
 - **主模型状态显示已导入，但检测报错 / 没反应？**
   - 检查是否误导入了 `model.fp32.onnx` 或 `model.int8.onnx`（浏览器端只支持 `model.fp16.onnx`），以及 `tokenizer.json` 是否来自同一仓库（不要混用旧版未裁剪词表）。点「高级」里的 **「清除」** 后重新导入即可。
 - **无字幕视频没有触发转写？**
