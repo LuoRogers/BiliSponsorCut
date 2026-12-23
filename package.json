@@ -1,0 +1,24 @@
+{
+  "name": "bilisponsorcut",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "BiliSponsorCut: local-first WebGPU sponsor-segment detector for Bilibili (MV3 Extension)",
+  "scripts": {
+    "build:app": "vite build",
+    "build:content": "vite build --config vite.content.config.ts",
+    "build": "npm run build:app && npm run build:content",
+    "typecheck": "tsc --noEmit",
+    "verify:tokenizer": "node scripts/verify_tokenizer.mjs"
+  },
+  "dependencies": {
+    "@huggingface/transformers": "^3.5.0",
+    "onnxruntime-web": "^1.21.0"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.0.312",
+    "@types/node": "^22.13.0",
+    "typescript": "^5.8.2",
+    "vite": "^6.2.0"
+  }
+}

@@ -1,0 +1,680 @@
+import {
+  importPackFromBlob,
+  type ManagedAsrFile,
+  type ManagedModelFile,
+  writeAsrFileFromBlob,
+  writeOpfsFileFromBlob,
+} from "../offscreen/opfs";
+import {
+  ASR_CMVN_FILENAME,
+  ASR_MODEL_FILENAME,
+  ASR_TOKENS_FILENAME,
+  MODEL_FILENAME,
+  PRESET_LIST,
+  STATS_STORAGE_KEY,
+  TOKENIZER_FILENAME,
+} from "../shared/constants";
+import {
+  getSettings,
+  getStats,
+  resetStats,
+  saveSettings,
+} from "../shared/storage";
+import type {
+  ContentMessage,
+  EngineStatus,
+  LocalStats,
+  OffscreenResponse,
+  PageReport,
+  PresetId,
+  RuntimeMessage,
+} from "../shared/types";
+
+function $<T extends HTMLElement>(id: string): T {
+  const el = document.getElementById(id);
+  if (!el) throw new Error(`Missing element: #${id}`);
+  return el as T;
+}
+
+const webgpuBadge = $<HTMLSpanElement>("webgpu-badge");
+const webgpuWarning = $<HTMLElement>("webgpu-warning");
+const pagePhaseBadge = $<HTMLSpanElement>("page-phase-badge");
+const btnRedetect = $<HTMLButtonElement>("btn-redetect");
+const pageEmpty = $<HTMLDivElement>("page-empty");
+const pageBody = $<HTMLDivElement>("page-body");
+const pageTitle = $<HTMLDivElement>("page-title");
+const pageMeta = $<HTMLDivElement>("page-meta");
+const segmentList = $<HTMLDivElement>("segment-list");
+const timingGrid = $<HTMLDivElement>("timing-grid");
+const bucketLine = $<HTMLDivElement>("bucket-line");
+const statVideos = $<HTMLSpanElement>("stat-videos");
+const statSegments = $<HTMLSpanElement>("stat-segments");
+const statSkips = $<HTMLSpanElement>("stat-skips");
+const statSaved = $<HTMLSpanElement>("stat-saved");
+const btnResetStats = $<HTMLButtonElement>("btn-reset-stats");
+const toggleEnabled = $<HTMLInputElement>("toggle-enabled");
+const toggleAutoSkip = $<HTMLInputElement>("toggle-autoskip");
+const toggleAsr = $<HTMLInputElement>("toggle-asr");
+const presetGroup = $<HTMLDivElement>("preset-group");
+const btnReleaseMem = $<HTMLButtonElement>("btn-release-mem");
+const memPillMain = $<HTMLSpanElement>("mem-pill-main");
+const memPillAsr = $<HTMLSpanElement>("mem-pill-asr");
+const sponsorSummary = $<HTMLSpanElement>("sponsor-summary");
+const asrSummary = $<HTMLSpanElement>("asr-summary");
+const importPackInput = $<HTMLInputElement>("import-pack");
+const packUrlInput = $<HTMLInputElement>("pack-url-input");
+const btnDownloadPack = $<HTMLButtonElement>("btn-download-pack");
+const modelStatus = $<HTMLSpanElement>("model-status");
+const tokStatus = $<HTMLSpanElement>("tok-status");
+const modelUrlInput = $<HTMLInputElement>("model-url-input");
+const btnDownload = $<HTMLButtonElement>("btn-download");
+const asrModelStatus = $<HTMLSpanElement>("asr-model-status");
+const asrTokStatus = $<HTMLSpanElement>("asr-tok-status");
+const asrCmvnStatus = $<HTMLSpanElement>("asr-cmvn-status");
+const asrUrlInput = $<HTMLInputElement>("asr-url-input");
+const btnDownloadAsr = $<HTMLButtonElement>("btn-download-asr");
+const importAsrModelInput = $<HTMLInputElement>("import-asr-model");
+const importAsrTokInput = $<HTMLInputElement>("import-asr-tok");
+const importAsrCmvnInput = $<HTMLInputElement>("import-asr-cmvn");
+const btnClearAsr = $<HTMLButtonElement>("btn-clear-asr");
+const progressWrap = $<HTMLDivElement>("progress-wrap");
+const progressFill = $<HTMLDivElement>("progress-fill");
+const progressLabel = $<HTMLDivElement>("progress-label");
+const importModelInput = $<HTMLInputElement>("import-model");
+const importTokInput = $<HTMLInputElement>("import-tok");
+const btnClearModels = $<HTMLButtonElement>("btn-clear-models");
+const errorBox = $<HTMLDivElement>("error-box");
+const btnClearCache = $<HTMLButtonElement>("btn-clear-cache");
+const footerMsg = $<HTMLSpanElement>("footer-msg");
+
+let footerTimer: number | null = null;
+let activeTabId: number | null = null;
+
+function flashFooter(msg: string): void {
+  footerMsg.textContent = msg;
+  if (footerTimer !== null) window.clearTimeout(footerTimer);
+  footerTimer = window.setTimeout(() => {
+    footerMsg.textContent = "";
+  }, 2600);
+}
+
+function fmtSize(bytes: number): string {
+  if (bytes <= 0) return "未导入";
+  const mib = bytes / (1024 * 1024);
+  return `${mib.toFixed(1)} MiB`;
+}
+
+function fmtTime(sec: number): string {
+  const s = Math.max(0, Math.floor(sec));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return `${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
+}
+
+function fmtSaved(sec: number): string {
+  if (sec < 60) return `${Math.round(sec)}s`;
+  const m = Math.floor(sec / 60);
+  const r = Math.round(sec % 60);
+  return `${m}m${r}s`;
+}
+
+function showError(msg: string | null): void {
+  if (!msg) {
+    errorBox.classList.add("hidden");
+    errorBox.textContent = "";
+    return;
+  }
+  errorBox.classList.remove("hidden");
+  errorBox.textContent = msg;
+}
+
+function renderStats(stats: LocalStats): void {
+  statVideos.textContent = String(stats.totalVideos);
+  statSegments.textContent = String(stats.totalSegments);
+  statSkips.textContent = String(stats.totalSkips);
+  statSaved.textContent = fmtSaved(stats.totalSavedSeconds);
+}
+
+function renderPresets(active: PresetId): void {
+  presetGroup.innerHTML = "";
+  for (const p of PRESET_LIST) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = `preset-btn${p.id === active ? " active" : ""}`;
+    btn.title = p.desc;
+    btn.innerHTML = `<span class="p-label">${p.label}</span><span class="p-thr">阈值 ${p.threshold.toFixed(2)}</span>`;
+    btn.onclick = async () => {
+      await saveSettings({ preset: p.id });
+      renderPresets(p.id);
+      flashFooter(`已切换至「${p.label}」档`);
+      window.setTimeout(() => void refreshPageReport(), 120);
+    };
+    presetGroup.appendChild(btn);
+  }
+}
+
+function renderPageReport(report: PageReport | null): void {
+  if (!report || !report.bvid) {
+    pagePhaseBadge.className = "badge badge-muted";
+    pagePhaseBadge.textContent = "非播放页";
+    btnRedetect.classList.add("hidden");
+    pageEmpty.classList.remove("hidden");
+    pageEmpty.textContent = "请在 B 站播放页打开";
+    pageBody.classList.add("hidden");
+    return;
+  }
+
+  btnRedetect.classList.remove("hidden");
+  pageEmpty.classList.add("hidden");
+  pageBody.classList.remove("hidden");
+
+  const phaseMap: Record<PageReport["phase"], { text: string; cls: string }> = {
+    idle: { text: "等待中", cls: "badge-muted" },
+    disabled: { text: "已暂停", cls: "badge-muted" },
+    loading_meta: { text: "拉元数据", cls: "badge-warn" },
+    loading_subtitle: { text: "拉字幕中", cls: "badge-warn" },
+    no_subtitle: { text: "无字幕", cls: "badge-muted" },
+    asr_transcribing: { text: "ASR 转写中", cls: "badge-warn" },
+    inferring: { text: "推理中", cls: "badge-warn" },
+    ready:
+      report.segments.length > 0
+        ? { text: `命中 ${report.segments.length} 段`, cls: "badge-ok" }
+        : { text: "无商单", cls: "badge-muted" },
+    error: { text: "检测异常", cls: "badge-err" },
+  };
+  const info = phaseMap[report.phase];
+  pagePhaseBadge.className = `badge ${info.cls}`;
+  pagePhaseBadge.textContent = info.text;
+
+  pageTitle.textContent = report.title || report.bvid;
+  const metaParts: string[] = [report.bvid];
+  if (report.subtitleLang) metaParts.push(report.subtitleLang);
+  if (report.lineCount > 0) metaParts.push(`${report.lineCount} 行字幕`);
+  if (report.windowCount > 0) metaParts.push(`${report.windowCount} 窗口`);
+  if (report.phase === "ready") {
+    metaParts.push(report.cached ? "缓存命中" : "本地推理");
+    metaParts.push(`最高 ${(report.maxProb * 100).toFixed(1)}%`);
+  }
+  pageMeta.textContent = metaParts.join(" · ");
+
+  segmentList.innerHTML = "";
+  if (report.phase === "error" && report.error) {
+    const errDiv = document.createElement("div");
+    errDiv.className = "error-box";
+    errDiv.textContent = report.error;
+    segmentList.appendChild(errDiv);
+  } else if (report.phase === "ready" && report.segments.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "muted-line";
+    empty.textContent = "未命中商单";
+    segmentList.appendChild(empty);
+  } else {
+    const skippedSet = new Set(report.skippedIndices);
+    report.segments.forEach((seg, idx) => {
+      const [st, ed] = seg.segment;
+      const dur = Math.max(0, Math.round(ed - st));
+      const isSkipped = skippedSet.has(idx);
+      const item = document.createElement("button");
+      item.type = "button";
+      item.className = `seg-item${isSkipped ? " skipped" : ""}`;
+      item.title = "点击跳转到此片段开头";
+      item.innerHTML = `
+        <span class="seg-left">
+          <span class="seg-idx">#${idx + 1}</span>
+          <span>${fmtTime(st)} → ${fmtTime(ed)} (${dur}s)</span>
+        </span>
+        <span class="seg-right">
+          <span>${(seg.confidence * 100).toFixed(1)}%</span>
+          <span class="seg-state">${isSkipped ? "已跳过" : "待跳过"}</span>
+        </span>
+      `;
+      item.onclick = async () => {
+        if (activeTabId === null) return;
+        await sendTab<void>(activeTabId, { type: "SEEK_TO", time: st });
+        flashFooter(`已跳转至 ${fmtTime(st)}`);
+      };
+      segmentList.appendChild(item);
+    });
+  }
+
+  timingGrid.innerHTML = "";
+  const t = report.timings;
+  if (t) {
+    const cells: Array<[string, string]> = [
+      ["元数据", `${t.metaMs ?? 0}ms`],
+      ["字幕拉取", `${t.subtitleMs ?? 0}ms`],
+      ["模型加载", `${t.sessionLoadMs}ms`],
+      ["分词滑窗", `${t.tokenizeMs}ms`],
+      ["WebGPU推理", `${t.inferOnlyMs}ms`],
+      ["总耗时", `${t.endToEndMs ?? t.totalInferMs}ms`],
+    ];
+    if (typeof t.asrMs === "number") {
+      cells.push(
+        ["音频拉取", `${t.asrAudioFetchMs ?? 0}ms`],
+        ["音频解码", `${t.asrDecodeMs ?? 0}ms`],
+        [`ASR(${t.asrChunkCount ?? 0}块)`, `${t.asrMs}ms`]
+      );
+    }
+    for (const [label, val] of cells) {
+      const cell = document.createElement("div");
+      cell.className = "timing-cell";
+      cell.innerHTML = `<span class="t-label">${label}</span><span class="t-val">${val}</span>`;
+      timingGrid.appendChild(cell);
+    }
+  }
+
+  const bucketEntries = Object.entries(report.bucketCounts || {});
+  if (bucketEntries.length > 0) {
+    bucketLine.classList.remove("hidden");
+    bucketLine.textContent =
+      "分桶调用: " +
+      bucketEntries
+        .sort((a, b) => Number(a[0]) - Number(b[0]))
+        .map(([k, v]) => `len=${k} ×${v}`)
+        .join(" / ");
+  } else {
+    bucketLine.classList.add("hidden");
+  }
+}
+
+function renderStatus(status: EngineStatus): void {
+  if (status.webgpu.supported) {
+    webgpuBadge.className = "badge badge-ok";
+    webgpuBadge.textContent = "WebGPU FP16";
+    webgpuWarning.classList.add("hidden");
+  } else {
+    webgpuBadge.className = "badge badge-err";
+    webgpuBadge.textContent = "不支持 WebGPU";
+    webgpuWarning.classList.remove("hidden");
+    webgpuWarning.textContent =
+      status.webgpu.reason || "当前设备不支持 WebGPU shader-f16";
+  }
+
+  modelStatus.textContent = status.storage.modelReady
+    ? fmtSize(status.storage.modelSizeBytes)
+    : "未就绪";
+  modelStatus.className = `value ${status.storage.modelReady ? "ok" : "missing"}`;
+
+  tokStatus.textContent = status.storage.tokenizerReady
+    ? fmtSize(status.storage.tokenizerSizeBytes)
+    : "未就绪";
+  tokStatus.className = `value ${status.storage.tokenizerReady ? "ok" : "missing"}`;
+
+  asrModelStatus.textContent = status.asrStorage.modelReady
+    ? fmtSize(status.asrStorage.modelSizeBytes)
+    : "未就绪";
+  asrModelStatus.className = `value ${status.asrStorage.modelReady ? "ok" : "missing"}`;
+
+  asrTokStatus.textContent = status.asrStorage.tokensReady
+    ? `${Math.round(status.asrStorage.tokensSizeBytes / 1024)}K`
+    : "未就绪";
+  asrTokStatus.className = `value ${status.asrStorage.tokensReady ? "ok" : "missing"}`;
+
+  asrCmvnStatus.textContent = status.asrStorage.cmvnReady
+    ? `${Math.round(status.asrStorage.cmvnSizeBytes / 1024)}K`
+    : "未就绪";
+  asrCmvnStatus.className = `value ${status.asrStorage.cmvnReady ? "ok" : "missing"}`;
+
+  const sponsorReady = status.storage.modelReady && status.storage.tokenizerReady;
+  const sponsorTotal = status.storage.modelSizeBytes + status.storage.tokenizerSizeBytes;
+  sponsorSummary.textContent = sponsorReady ? `就绪 (${fmtSize(sponsorTotal)})` : "未就绪";
+  sponsorSummary.className = `value ${sponsorReady ? "ok" : "missing"}`;
+
+  const asrReady =
+    status.asrStorage.modelReady &&
+    status.asrStorage.tokensReady &&
+    status.asrStorage.cmvnReady;
+  const asrTotal =
+    status.asrStorage.modelSizeBytes +
+    status.asrStorage.tokensSizeBytes +
+    status.asrStorage.cmvnSizeBytes;
+  asrSummary.textContent = asrReady ? `就绪 (${fmtSize(asrTotal)})` : "未就绪";
+  asrSummary.className = `value ${asrReady ? "ok" : "missing"}`;
+
+  memPillMain.className = `mem-pill${status.sessionLoaded ? " loaded" : ""}`;
+  memPillMain.title = status.sessionLoaded ? "主模型已驻留内存" : "主模型已卸载";
+  memPillAsr.className = `mem-pill${status.asrSessionLoaded ? " loaded" : ""}`;
+  memPillAsr.title = status.asrSessionLoaded ? "ASR 已驻留内存" : "ASR 已卸载";
+
+  if (status.downloading) {
+    progressWrap.classList.remove("hidden");
+    progressFill.style.width = `${status.downloadProgress}%`;
+    progressLabel.textContent = status.downloadLabel || `${status.downloadProgress}%`;
+    btnDownloadPack.disabled = true;
+    btnDownload.disabled = true;
+    btnDownloadAsr.disabled = true;
+    btnClearModels.disabled = true;
+    btnClearAsr.disabled = true;
+  } else {
+    progressWrap.classList.add("hidden");
+    btnDownloadPack.disabled = false;
+    btnDownload.disabled = false;
+    btnDownloadAsr.disabled = false;
+    btnClearModels.disabled = false;
+    btnClearAsr.disabled = false;
+  }
+
+  showError(status.lastError);
+}
+
+async function sendBg<T>(msg: RuntimeMessage): Promise<OffscreenResponse<T>> {
+  return (await chrome.runtime.sendMessage(msg)) as OffscreenResponse<T>;
+}
+
+async function sendTab<T>(
+  tabId: number,
+  msg: ContentMessage
+): Promise<OffscreenResponse<T> | null> {
+  try {
+    return (await chrome.tabs.sendMessage(tabId, msg)) as OffscreenResponse<T>;
+  } catch {
+    return null;
+  }
+}
+
+async function refreshStatus(): Promise<void> {
+  const resp = await sendBg<EngineStatus>({ type: "GET_STATUS" });
+  if (resp?.ok && resp.data) {
+    renderStatus(resp.data);
+  } else {
+    showError(resp?.error || "获取引擎状态失败");
+  }
+}
+
+async function refreshPageReport(): Promise<void> {
+  if (activeTabId === null) {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    activeTabId = tab?.id ?? null;
+  }
+  if (activeTabId === null) {
+    renderPageReport(null);
+    return;
+  }
+  const resp = await sendTab<PageReport>(activeTabId, { type: "GET_PAGE_REPORT" });
+  renderPageReport(resp?.ok && resp.data ? resp.data : null);
+}
+
+async function handleLocalImport(
+  fileName: ManagedModelFile | ManagedAsrFile,
+  file: File,
+  isAsr = false
+): Promise<void> {
+  showError(null);
+  progressWrap.classList.remove("hidden");
+  progressFill.style.width = "0%";
+  progressLabel.textContent = `正在写入 ${fileName}...`;
+  btnDownload.disabled = true;
+  btnDownloadAsr.disabled = true;
+  btnClearModels.disabled = true;
+  btnClearAsr.disabled = true;
+
+  try {
+    let lastPct = -1;
+    const onProg = (loaded: number, total: number) => {
+      const pct = total > 0 ? Math.round((loaded / total) * 100) : 100;
+      if (pct !== lastPct) {
+        lastPct = pct;
+        progressFill.style.width = `${pct}%`;
+        progressLabel.textContent = `正在写入 ${fileName} (${pct}%)`;
+      }
+    };
+    if (isAsr) {
+      await writeAsrFileFromBlob(fileName as ManagedAsrFile, file, onProg);
+    } else {
+      await writeOpfsFileFromBlob(fileName as ManagedModelFile, file, onProg);
+    }
+    const resp = await sendBg<EngineStatus>({ type: "MODEL_UPDATED" });
+    if (resp?.ok && resp.data) {
+      renderStatus(resp.data);
+    } else {
+      await refreshStatus();
+    }
+    flashFooter(`已导入 ${isAsr ? "ASR " : ""}${fileName}`);
+  } catch (err) {
+    showError(err instanceof Error ? err.message : String(err));
+    progressWrap.classList.add("hidden");
+    btnDownload.disabled = false;
+    btnDownloadAsr.disabled = false;
+    btnClearModels.disabled = false;
+    btnClearAsr.disabled = false;
+  }
+}
+
+async function init(): Promise<void> {
+  const [settings, stats] = await Promise.all([getSettings(), getStats()]);
+  toggleEnabled.checked = settings.enabled;
+  toggleAutoSkip.checked = settings.autoSkip;
+  toggleAsr.checked = settings.asrFallback;
+  modelUrlInput.value = settings.modelBaseUrl;
+  asrUrlInput.value = settings.asrBaseUrl;
+  packUrlInput.value = settings.packUrl;
+  renderPresets(settings.preset);
+  renderStats(stats);
+
+  importPackInput.onchange = async () => {
+    const file = importPackInput.files?.[0];
+    importPackInput.value = "";
+    if (!file) return;
+
+    showError(null);
+    progressWrap.classList.remove("hidden");
+    progressFill.style.width = "0%";
+    progressLabel.textContent = "解析整合包...";
+    btnDownloadPack.disabled = true;
+    btnDownload.disabled = true;
+    btnDownloadAsr.disabled = true;
+    btnClearModels.disabled = true;
+    btnClearAsr.disabled = true;
+
+    try {
+      const manifest = await importPackFromBlob(file, (pct, label) => {
+        progressFill.style.width = `${pct}%`;
+        progressLabel.textContent = label;
+      });
+      const resp = await sendBg<EngineStatus>({ type: "MODEL_UPDATED" });
+      if (resp?.ok && resp.data) {
+        renderStatus(resp.data);
+      } else {
+        await refreshStatus();
+      }
+      flashFooter(`已导入: ${manifest.name}`);
+    } catch (err) {
+      showError(err instanceof Error ? err.message : String(err));
+      progressWrap.classList.add("hidden");
+      btnDownloadPack.disabled = false;
+      btnDownload.disabled = false;
+      btnDownloadAsr.disabled = false;
+      btnClearModels.disabled = false;
+      btnClearAsr.disabled = false;
+    }
+  };
+
+  packUrlInput.onchange = async () => {
+    await saveSettings({ packUrl: packUrlInput.value });
+  };
+
+  btnDownloadPack.onclick = async () => {
+    const url = packUrlInput.value.trim();
+    await saveSettings({ packUrl: url });
+    if (!url) {
+      showError("请先填写整合包 .zip URL，或点击上方导入本地 .zip 文件");
+      return;
+    }
+    showError(null);
+    const resp = await sendBg<EngineStatus>({ type: "DOWNLOAD_PACK", url });
+    if (resp?.ok && resp.data) {
+      renderStatus(resp.data);
+      flashFooter("整合包导入完成");
+    } else {
+      showError(resp?.error || "整合包下载失败");
+    }
+  };
+
+  btnReleaseMem.onclick = async () => {
+    const resp = await sendBg<EngineStatus>({ type: "RELEASE_MEMORY" });
+    if (resp?.ok && resp.data) {
+      renderStatus(resp.data);
+      flashFooter("已释放模型内存");
+    } else {
+      showError(resp?.error || "释放内存失败");
+    }
+  };
+
+  btnRedetect.onclick = async () => {
+    if (activeTabId === null) return;
+    await sendTab(activeTabId, { type: "REDETECT_CURRENT" });
+    flashFooter("已触发重新检测");
+    window.setTimeout(() => void refreshPageReport(), 250);
+  };
+
+  btnResetStats.onclick = async () => {
+    const cleared = await resetStats();
+    renderStats(cleared);
+    flashFooter("已重置累计统计");
+  };
+
+  toggleEnabled.onchange = async () => {
+    await saveSettings({ enabled: toggleEnabled.checked });
+    flashFooter(toggleEnabled.checked ? "已启用检测" : "已暂停检测");
+    window.setTimeout(() => void refreshPageReport(), 150);
+  };
+
+  toggleAutoSkip.onchange = async () => {
+    await saveSettings({ autoSkip: toggleAutoSkip.checked });
+    flashFooter(toggleAutoSkip.checked ? "已开启自动跳过" : "已切至手动跳过");
+  };
+
+  toggleAsr.onchange = async () => {
+    await saveSettings({ asrFallback: toggleAsr.checked });
+    flashFooter(toggleAsr.checked ? "已开启无字幕 ASR 兜底" : "已关闭 ASR 兜底");
+  };
+
+  modelUrlInput.onchange = async () => {
+    await saveSettings({ modelBaseUrl: modelUrlInput.value });
+  };
+
+  asrUrlInput.onchange = async () => {
+    await saveSettings({ asrBaseUrl: asrUrlInput.value });
+  };
+
+  btnDownloadAsr.onclick = async () => {
+    const baseUrl = asrUrlInput.value.trim().replace(/\/+$/, "");
+    await saveSettings({ asrBaseUrl: baseUrl });
+    if (!baseUrl) {
+      showError("请先输入 ASR 远程模型目录 URL，或点击下方导入本地文件");
+      return;
+    }
+    showError(null);
+    const resp = await sendBg<EngineStatus>({
+      type: "DOWNLOAD_ASR_MODELS",
+      baseUrl,
+    });
+    if (resp?.ok && resp.data) {
+      renderStatus(resp.data);
+      flashFooter("ASR 模型下载完成");
+    } else {
+      showError(resp?.error || "ASR 下载失败");
+    }
+  };
+
+  importAsrModelInput.onchange = async () => {
+    const file = importAsrModelInput.files?.[0];
+    importAsrModelInput.value = "";
+    if (!file) return;
+    await handleLocalImport(ASR_MODEL_FILENAME, file, true);
+  };
+
+  importAsrTokInput.onchange = async () => {
+    const file = importAsrTokInput.files?.[0];
+    importAsrTokInput.value = "";
+    if (!file) return;
+    await handleLocalImport(ASR_TOKENS_FILENAME, file, true);
+  };
+
+  importAsrCmvnInput.onchange = async () => {
+    const file = importAsrCmvnInput.files?.[0];
+    importAsrCmvnInput.value = "";
+    if (!file) return;
+    await handleLocalImport(ASR_CMVN_FILENAME, file, true);
+  };
+
+  btnClearAsr.onclick = async () => {
+    const resp = await sendBg<EngineStatus>({ type: "CLEAR_ASR_MODELS" });
+    if (resp?.ok && resp.data) {
+      renderStatus(resp.data);
+      flashFooter("已清除本地 ASR 模型");
+    } else {
+      showError(resp?.error || "清除 ASR 模型失败");
+    }
+  };
+
+  btnDownload.onclick = async () => {
+    const baseUrl = modelUrlInput.value.trim().replace(/\/+$/, "");
+    await saveSettings({ modelBaseUrl: baseUrl });
+    if (!baseUrl) {
+      showError("请先输入远程模型目录 URL，或点击下方导入本地文件");
+      return;
+    }
+    showError(null);
+    const resp = await sendBg<EngineStatus>({
+      type: "DOWNLOAD_MODELS",
+      baseUrl,
+    });
+    if (resp?.ok && resp.data) {
+      renderStatus(resp.data);
+      flashFooter("模型下载完成");
+    } else {
+      showError(resp?.error || "下载失败");
+    }
+  };
+
+  importModelInput.onchange = async () => {
+    const file = importModelInput.files?.[0];
+    importModelInput.value = "";
+    if (!file) return;
+    await handleLocalImport(MODEL_FILENAME, file);
+  };
+
+  importTokInput.onchange = async () => {
+    const file = importTokInput.files?.[0];
+    importTokInput.value = "";
+    if (!file) return;
+    await handleLocalImport(TOKENIZER_FILENAME, file);
+  };
+
+  btnClearModels.onclick = async () => {
+    const resp = await sendBg<EngineStatus>({ type: "CLEAR_MODELS" });
+    if (resp?.ok && resp.data) {
+      renderStatus(resp.data);
+      flashFooter("已清除本地模型");
+    } else {
+      showError(resp?.error || "清除模型失败");
+    }
+  };
+
+  btnClearCache.onclick = async () => {
+    const resp = await sendBg({ type: "CLEAR_CACHE" });
+    if (resp?.ok) {
+      flashFooter("已清除概率缓存");
+    } else {
+      showError(resp?.error || "清除缓存失败");
+    }
+  };
+
+  chrome.runtime.onMessage.addListener((msg: RuntimeMessage) => {
+    if (msg.type === "STATUS_UPDATE") {
+      renderStatus(msg.status);
+    }
+  });
+
+  chrome.storage.onChanged.addListener((changes, areaName) => {
+    if (areaName === "local" && changes[STATS_STORAGE_KEY]) {
+      void getStats().then(renderStats);
+    }
+  });
+
+  await Promise.all([refreshStatus(), refreshPageReport()]);
+  window.setInterval(() => void refreshPageReport(), 1000);
+}
+
+void init();

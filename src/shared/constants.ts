@@ -1,0 +1,88 @@
+import type { ExtensionSettings, PresetConfig, PresetId } from "./types";
+
+export const MODEL_VERSION = "mmbert-small-v5-pruned";
+export const MODEL_FILENAME = "model.fp16.onnx";
+export const TOKENIZER_FILENAME = "tokenizer.json";
+
+export const OPFS_DIR_NAME = "bsb-models-v5-pruned";
+
+export const ASR_MODEL_FILENAME = "model.fp16.onnx";
+export const ASR_TOKENS_FILENAME = "tokens.txt";
+export const ASR_CMVN_FILENAME = "cmvn.json";
+export const ASR_OPFS_DIR_NAME = "bsb-asr-sensevoice-fp16";
+
+// 闲时自动卸载模型释放内存/显存（毫秒）
+export const IDLE_UNLOAD_MMBERT_MS = 120_000; // 2 分钟
+export const IDLE_UNLOAD_ASR_MS = 60_000; // 1 分钟
+
+export const MAX_LEN = 1024;
+export const STRIDE = 128;
+export const SEQ_BUCKETS = [256, 512, 768, 1024] as const;
+
+export const TITLE_MAX_CHARS = 48;
+export const TITLE_MAX_TOKENS = 64;
+
+// 严格对齐训练时 tokenizer 映射，严禁使用 config.json 的 cls_token_id=1
+export const SPECIAL_TOKENS = {
+  clsId: 2, // <bos>
+  sepId: 1, // <eos>
+  padId: 0, // <pad>
+} as const;
+
+export const PRESETS: Record<PresetId, PresetConfig> = {
+  balanced: {
+    id: "balanced",
+    label: "均衡",
+    desc: "综合最佳 (sF1 0.8943)",
+    threshold: 0.75,
+    mergeGap: 8.0,
+    minDur: 8.0,
+  },
+  steady: {
+    id: "steady",
+    label: "稳健",
+    desc: "平衡漏抓与误杀",
+    threshold: 0.85,
+    mergeGap: 8.0,
+    minDur: 8.0,
+  },
+  strict: {
+    id: "strict",
+    label: "严谨",
+    desc: "宁漏勿误 (sP 92.38%)",
+    threshold: 0.93,
+    mergeGap: 8.0,
+    minDur: 8.0,
+  },
+};
+
+export const PRESET_LIST: PresetConfig[] = [
+  PRESETS.balanced,
+  PRESETS.steady,
+  PRESETS.strict,
+];
+
+/**
+ * 远程模型基础 URL（目录需包含 model.fp16.onnx 与 tokenizer.json）。
+ * 默认指向 Hugging Face 模型仓（公开后即可免 Token 直接下载）。
+ */
+export const DEFAULT_MODEL_BASE_URL =
+  "https://huggingface.co/LuoRogers/bilisponsorcut-mmbert-small/resolve/main";
+
+export const DEFAULT_SETTINGS: ExtensionSettings = {
+  enabled: true,
+  autoSkip: true,
+  showBar: true,
+  asrFallback: true,
+  preset: "balanced",
+  modelBaseUrl: DEFAULT_MODEL_BASE_URL,
+  asrBaseUrl: "",
+  packUrl: "",
+};
+
+export const SETTINGS_STORAGE_KEY = "bsb_ai_settings_v1";
+export const STATS_STORAGE_KEY = "bsb_ai_stats_v1";
+export const META_STORAGE_KEY = "bsb_ai_model_meta_v1";
+export const CACHE_DB_NAME = "bsb_ai_prob_cache_v1";
+export const CACHE_STORE_NAME = "infer_cache";
+export const CACHE_DB_VERSION = 1;

@@ -1,0 +1,217 @@
+export type PresetId = "balanced" | "steady" | "strict";
+
+export interface PresetConfig {
+  id: PresetId;
+  label: string;
+  desc: string;
+  threshold: number;
+  mergeGap: number;
+  minDur: number;
+}
+
+export interface SubtitleLine {
+  start: number;
+  end: number;
+  text: string;
+}
+
+/** [start, end, prob] */
+export type TimeProb = [number, number, number];
+
+export interface SponsorSegment {
+  segment: [number, number];
+  category: "sponsor";
+  actionType: "skip";
+  confidence: number;
+  maxProb: number;
+  source: "ai-webgpu";
+}
+
+export interface ExtensionSettings {
+  enabled: boolean;
+  autoSkip: boolean;
+  showBar: boolean;
+  asrFallback: boolean;
+  preset: PresetId;
+  modelBaseUrl: string;
+  asrBaseUrl: string;
+  packUrl: string;
+}
+
+export interface WebGpuSupportInfo {
+  supported: boolean;
+  hasNavigatorGpu: boolean;
+  hasAdapter: boolean;
+  hasShaderF16: boolean;
+  reason?: string;
+}
+
+export interface ModelStorageInfo {
+  modelReady: boolean;
+  tokenizerReady: boolean;
+  modelSizeBytes: number;
+  tokenizerSizeBytes: number;
+  modelVersion: string;
+  updatedAt: number | null;
+}
+
+export interface AsrStorageInfo {
+  modelReady: boolean;
+  tokensReady: boolean;
+  cmvnReady: boolean;
+  modelSizeBytes: number;
+  tokensSizeBytes: number;
+  cmvnSizeBytes: number;
+}
+
+export interface EngineStatus {
+  webgpu: WebGpuSupportInfo;
+  storage: ModelStorageInfo;
+  asrStorage: AsrStorageInfo;
+  sessionLoaded: boolean;
+  asrSessionLoaded: boolean;
+  downloading: boolean;
+  downloadProgress: number; // 0..100
+  downloadLabel: string;
+  lastError: string | null;
+}
+
+export interface DetectInput {
+  bvid: string;
+  cid: string;
+  title: string;
+  duration: number;
+  subtitleLang: string;
+  lines: SubtitleLine[];
+  forceRefresh?: boolean;
+}
+
+export interface DetectFromAudioInput {
+  bvid: string;
+  cid: string;
+  title: string;
+  duration: number;
+  audioUrl: string;
+  audioUrls?: string[];
+  forceRefresh?: boolean;
+}
+
+export interface InferTimings {
+  sessionLoadMs: number;
+  tokenizeMs: number;
+  inferOnlyMs: number;
+  totalInferMs: number;
+  metaMs?: number;
+  subtitleMs?: number;
+  asrMs?: number;
+  asrAudioFetchMs?: number;
+  asrDecodeMs?: number;
+  asrChunkCount?: number;
+  endToEndMs?: number;
+}
+
+export interface DetectOutput {
+  bvid: string;
+  cid: string;
+  modelVersion: string;
+  cached: boolean;
+  windowCount: number;
+  inferMs: number;
+  lineCount: number;
+  maxProb: number;
+  bucketCounts: Record<string, number>;
+  timings: InferTimings;
+  timesProbs: TimeProb[];
+  segments: SponsorSegment[];
+}
+
+export interface CacheEntry {
+  key: string; // `${bvid}:${cid}:${modelVersion}`
+  bvid: string;
+  cid: string;
+  modelVersion: string;
+  title: string;
+  duration: number;
+  subtitleLang: string;
+  lineCount: number;
+  windowCount: number;
+  inferMs: number;
+  timesProbs: TimeProb[];
+  createdAt: number;
+}
+
+export interface LocalStats {
+  totalVideos: number;
+  sponsorVideos: number;
+  totalSegments: number;
+  totalSkips: number;
+  totalSavedSeconds: number;
+}
+
+export type PagePhase =
+  | "idle"
+  | "disabled"
+  | "loading_meta"
+  | "loading_subtitle"
+  | "no_subtitle"
+  | "asr_transcribing"
+  | "inferring"
+  | "ready"
+  | "error";
+
+export interface PageReport {
+  bvid: string;
+  cid: string;
+  title: string;
+  duration: number;
+  subtitleLang: string;
+  lineCount: number;
+  phase: PagePhase;
+  error?: string;
+  cached: boolean;
+  windowCount: number;
+  maxProb: number;
+  bucketCounts: Record<string, number>;
+  timings: InferTimings | null;
+  segments: SponsorSegment[];
+  skippedIndices: number[];
+  updatedAt: number;
+}
+
+export type RuntimeMessage =
+  | { type: "GET_STATUS" }
+  | { type: "DETECT"; payload: DetectInput; reqId: number }
+  | { type: "DETECT_FROM_AUDIO"; payload: DetectFromAudioInput; reqId: number }
+  | { type: "DOWNLOAD_MODELS"; baseUrl: string }
+  | { type: "DOWNLOAD_ASR_MODELS"; baseUrl: string }
+  | { type: "DOWNLOAD_PACK"; url: string }
+  | { type: "MODEL_UPDATED" }
+  | { type: "CLEAR_MODELS" }
+  | { type: "CLEAR_ASR_MODELS" }
+  | { type: "RELEASE_MEMORY" }
+  | { type: "CLEAR_CACHE" }
+  | { type: "STATUS_UPDATE"; status: EngineStatus }
+  | { type: "OFFSCREEN_PING" };
+
+export type ContentMessage =
+  | { type: "GET_PAGE_REPORT" }
+  | { type: "SEEK_TO"; time: number }
+  | { type: "REDETECT_CURRENT" };
+
+export interface OffscreenResponse<T = unknown> {
+  ok: boolean;
+  data?: T;
+  error?: string;
+}
+
+export interface TokenWindow {
+  ids: number[];
+  cues: number[];
+}
+
+export interface WindowEncodeResult {
+  windows: TokenWindow[];
+  clsId: number;
+  sepId: number;
+  padId: number;
+}

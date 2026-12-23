@@ -1,0 +1,25 @@
+# Dependencies & build outputs
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Model weights & local caches (host on Hugging Face / GitHub Releases)
+*.onnx
+*.onnx_data
+*.safetensors
+*.pt
+*.pth
+*.pkl
+*.db
+*.db-wal
+*.db-shm
+
+# Secrets & local environment
+.env
+.env.*
+!.env.example
+
+# Logs & OS artifacts
+*.log
+.DS_Store
+Thumbs.db
