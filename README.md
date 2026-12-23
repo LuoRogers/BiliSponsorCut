@@ -23,7 +23,7 @@
 | 维度 | 传统众包后端方案 | 本扩展（Local-First） |
 | --- | --- | --- |
 | **新发布 / 冷门视频** | 依赖人工投稿，通常存在滞后 | 只要具备字幕或可拉取音频流即可本地检测 |
-| **无字幕视频** | 通常无法检测 | 可选启用本地 WebGPU `SenseVoiceSmall` 转写兜底 |
+| **无字幕视频** | 人工可看画面标注；纯字幕检测方案无法处理 | 可选启用本地 WebGPU `SenseVoiceSmall` 转写兜底 |
 | **第三方服务器依赖** | 依赖标注/推理 API 可用性 | **无第三方后端依赖**（仅直连 B 站获取媒体资源） |
 | **隐私与账号** | 视具体服务而定 | 不向第三方上传字幕、音频、观看历史或账号信息 |
 | **阈值与灵敏度** | 多为服务端固定片段 | 本地按行缓存概率，调整预设 `< 1 ms` 重算片段 |
@@ -100,13 +100,13 @@ flowchart LR
 
 ---
 
-## 快速开始
+## 使用方法（完整步骤）
 
-### 环境要求
-- 支持 **WebGPU** 与 **`shader-f16`** 特性的 Chromium 内核浏览器（如较新版本 Chrome / Edge）
-- Node.js `>= 20`
+### 0. 准备工作
+- **浏览器**：较新版本的 **Chrome** 或 **Edge**（需支持 WebGPU 与 `shader-f16` 特性；安装后打开扩展图标，右上角徽章显示正常即代表可用）。
+- **构建环境**（如自行从源码构建）：Node.js `>= 20`。
 
-### 1. 构建
+### 1. 构建并安装扩展
 
 ```bash
 git clone https://github.com/LuoRogers/BiliSponsorCut.git
@@ -116,30 +116,106 @@ npm run typecheck
 npm run build
 ```
 
-产物位于 `extension/dist/`。
+构建完成后，产物位于 `dist/`（仓库根目录下对应 `extension/dist/`）。
 
 > 可选：运行 JS 与 Python `tokenizers` 的逐位对拍脚本（需本机安装 Python 及 `tokenizers >= 0.21`）：
 > ```bash
 > npm run verify:tokenizer
 > ```
 
-### 2. 加载扩展
-1. 打开 `chrome://extensions`（Edge 为 `edge://extensions`）。
-2. 开启 **开发者模式**。
-3. 点击 **加载已解压的扩展程序**，选择 `extension/dist`。
+安装到浏览器：
+1. 在浏览器地址栏打开 `chrome://extensions`（Edge 打开 `edge://extensions`）。
+2. 打开右上角的 **开发者模式** 开关。
+3. 点击左上角 **加载已解压的扩展程序**，选择刚才生成的 `dist` 文件夹。
+4. 建议点一下浏览器右上角的拼图图标，把 **BiliSponsorCut** 固定到工具栏，方便随时打开查看状态。
 
-### 3. 导入模型权重（OPFS 本地持久化）
-打开扩展 Popup → **模型管理**，通过远程 URL 下载或点击本地文件按钮流式导入（导入一次后持久化于浏览器 OPFS，无需重复下载）：
+### 2. 下载并导入模型（只需做一次）
 
-- **主检测模型（[`LuoRogers/bilisponsorcut-mmbert-small`](https://huggingface.co/LuoRogers/bilisponsorcut-mmbert-small)，必需）**
-  - `onnx/model.fp16.onnx`（`152.6 MiB`）
-  - `tokenizer.json`（`4.46 MiB`）
-- **ASR 兜底模型（`SenseVoiceSmall` FP16，可选）**
-  - `model.fp16.onnx`（`448.4 MiB`）
-  - `tokens.txt`
-  - `cmvn.json`
+扩展本身不包含大模型权重，首次使用需要把模型导入到浏览器本地存储（OPFS）。**导入一次即可永久保存**，之后每次打开浏览器都不用重新下载。
 
-> 本地导入通过 Popup 同源直写 OPFS 完成，不经 `chrome.runtime.sendMessage` 传输大文件二进制。
+#### A. 必需：商单检测主模型（约 `157 MiB`）
+
+- **去哪里下载**：Hugging Face 模型仓库 [`LuoRogers/bilisponsorcut-mmbert-small`](https://huggingface.co/LuoRogers/bilisponsorcut-mmbert-small)（模型公开后免登录直接下载；国内网络可将网址中的 `huggingface.co` 替换为 `hf-mirror.com`）。
+- **只需要下载这 2 个文件**：
+  | 文件路径 | 大小 | 说明 |
+  | --- | :---: | --- |
+  | `onnx/model.fp16.onnx` | `152.6 MiB` | 主检测模型权重（WebGPU FP16） |
+  | `tokenizer.json` | `4.46 MiB` | 分词器词表 |
+
+> ⚠️ 仓库里的 `model.fp32.onnx` 和 `model.int8.onnx` 是给其他端（桌面 GPU/CPU 或移动端）准备的，**当前浏览器扩展只用 `model.fp16.onnx`，不要下错。**
+
+**导入方式二选一：**
+
+- **方式一：在扩展里一键下载（推荐）**
+  1. 点击工具栏的 **BiliSponsorCut** 图标打开面板。
+  2. 在「模型」卡片底部点击展开 **「高级」**。
+  3. 找到 **「主模型目录 URL」** 输入框，确认地址为：
+     ```text
+     https://huggingface.co/LuoRogers/bilisponsorcut-mmbert-small/resolve/main
+     ```
+     *（国内网络可改为 `https://hf-mirror.com/LuoRogers/bilisponsorcut-mmbert-small/resolve/main`）*
+  4. 点击右侧 **「下载」**，等待进度条走到 `100%`。
+
+- **方式二：先手动下载，再本地导入（网络不稳时推荐）**
+  1. 在电脑上用浏览器或下载工具下载上面 2 个文件（`model.fp16.onnx` 和 `tokenizer.json`）。
+  2. 点击扩展图标 → 展开 **「高级」**。
+  3. 在 `mmBERT` / `tokenizer` 下方：
+     - 点击 **「模型」**，选中刚下载的 `model.fp16.onnx`；
+     - 点击 **「词表」**，选中刚下载的 `tokenizer.json`。
+
+完成后，「模型」卡片里的 **主模型** 状态不再显示 `—` / `未导入`，即代表导入成功。
+
+#### B. 可选：无字幕 ASR 兜底模型（`SenseVoiceSmall` FP16，约 `448 MiB`）
+
+**大多数有官方字幕或 B 站 AI 字幕的视频不需要这个模型**；只有当你经常看完全没有字幕的视频、想让本地显卡直接听音转写时才需要导入。
+
+- **说明**：本仓库与主模型仓均**不包含** `SenseVoiceSmall` 权重，请按上游 [`FunAudioLLM/SenseVoiceSmall`](https://github.com/FunAudioLLM/SenseVoice) 许可自行获取并准备以下 3 个文件：
+  | 文件名 | 大小 | 导入按钮（展开「高级」→ `ASR`） |
+  | --- | :---: | --- |
+  | `model.fp16.onnx` | `448.4 MiB` | **「模型」** |
+  | `tokens.txt` | — | **「tokens」** |
+  | `cmvn.json` | — | **「cmvn」** |
+- **导入方式**：
+  - **本地导入**：展开 **「高级」** → 找到 `ASR` 区域 → 分别点击 **「模型」**、**「tokens」**、**「cmvn」** 选择对应文件。
+  - **URL 下载**：如果把这 3 个文件放在同一可访问目录下，在 **「ASR 目录 URL」** 输入该目录地址并点击 **「下载」**。
+
+#### C. 整合包 `.zip` 导入（如果手头有打包好的整合包）
+
+面板主界面的 **「导入整合包 (.zip)」** 按钮和 **「整合包 .zip URL」** 输入框支持一次性流式导入主模型（及可选的 ASR 模型），仅兼容 `bsb-model-pack` 清单格式的 `.zip` 包。
+
+> 本地导入通过 Popup 同源直写 OPFS 完成，不经 `chrome.runtime.sendMessage` 传输大文件二进制，因此导入几百 MB 的模型也不会卡爆内存。
+
+### 3. 开始使用
+
+1. 打开任意 B 站视频播放页（已打开的页面刷新一次即可）。
+2. 扩展会自动获取字幕并在本地推理，识别到商单后会在进度条上用**绿色片段**高亮。
+3. 默认情况下播放到商单段会自动跳过，并在画面上弹出 **4 秒「撤销」提示**；如果想确认后再跳，把面板里的 **「自动跳过」** 关掉即可（仅高亮并提示手动跳过）。
+
+**常用开关与按钮说明：**
+- **启用检测**：总开关，关闭后不再自动识别。
+- **自动跳过**：控制是自动跳过还是仅高亮提示。
+- **ASR 兜底**：遇到无字幕视频时是否启用本地 `SenseVoiceSmall` 转写（需先完成上面 B 步骤导入 ASR 模型）。
+- **灵敏度**：
+  - **均衡（`0.75`，默认）**：综合准确率与召回率最优。
+  - **稳健（`0.85`）**：更保守一些，减少误判。
+  - **严谨（`0.93`）**：宁漏勿误，尽量避免误跳正片。
+  - *切换后立即生效，不会重新跑模型。*
+- **重检**：手动对当前视频重新推理一次。
+- **释放**：立刻释放显存/内存中的模型（不点也会自动回收：主模型闲置 2 分钟、ASR 模型闲置 1 分钟）。
+- **清缓存**：清空本地保存的视频行级概率缓存（不会删模型，放心点）。
+
+### 4. 常见问题
+
+- **点击「下载」一直失败或卡住怎么办？**
+  1. 确认网络能否访问 `huggingface.co`；国内网络可将 URL 中的 `huggingface.co` 改为 `hf-mirror.com`。
+  2. 如果模型仓尚处于 Private 状态，公开前无法免登录直连下载，请改用手动本地导入。
+  3. 下载超时/中断可直接改用 **方式二（手动本地导入）**。
+- **主模型状态显示已导入，但检测报错 / 没反应？**
+  - 检查是否误导入了 `model.fp32.onnx` 或 `model.int8.onnx`（浏览器端只支持 `model.fp16.onnx`），以及 `tokenizer.json` 是否来自同一仓库（不要混用旧版未裁剪词表）。点「高级」里的 **「清除」** 后重新导入即可。
+- **无字幕视频没有触发转写？**
+  - 确认面板里 **「ASR 兜底」** 开关已打开，且 **「ASR」** 状态不是 `未导入`。
+- **提示不支持 WebGPU 或 `shader-f16`？**
+  - 请升级 Chrome / Edge 到较新版本，并在 `chrome://gpu` 确认硬件加速与 WebGPU 已开启；部分老旧集显或核显可能暂不支持 `shader-f16`（自动 WASM INT8 回退已在路线图中）。
 
 ---
 
