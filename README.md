@@ -201,6 +201,36 @@ extension/
 
 ---
 
+## 鸣谢
+
+感谢以下项目、平台与工具为 **BiliSponsorCut** 提供的数据、模型、算力与工程支持：
+
+### 数据与标注来源
+- **原 BilibiliSponsorBlock / SponsorBlock 公共历史标注库**（`CC BY-NC-SA 4.0`）—— 感谢所有早期无偿贡献标注的社区观众
+- **B 站官方 / AI 字幕** —— 仅用于模型训练，字幕著作权归各创作者所有，本项目不予分发
+- **CNB（Cloud Native Build）** —— 批量无字幕视频音频 ASR 转写支持
+- **DeepSeek** 与 **智谱 GLM（GLM-5.3-Flash）** —— 辅助争议片段核校与数据清洗
+
+### 模型基座与开源参考
+- [`jhu-clsp/mmBERT-small`](https://huggingface.co/jhu-clsp/mmBERT-small)（MIT）—— 端侧主检测模型基座
+- [`hfl/chinese-roberta-wwm-ext-large`](https://huggingface.co/hfl/chinese-roberta-wwm-ext-large)（Apache-2.0）—— 双老师蒸馏中的中文教师模型基座
+- [`FunAudioLLM/SenseVoiceSmall`](https://github.com/FunAudioLLM/SenseVoice) —— 可选浏览器端无字幕 ASR 兜底模型
+- [`wrinkle1146/BSB-Subtitle-Sponsor-Detector`](https://huggingface.co/wrinkle1146/BSB-Subtitle-Sponsor-Detector)（MIT）—— 评测基准对照，以及 ModernBERT 端侧拼接与选择性量化思路参考
+
+### 推理与工程工具链
+- **ONNX Runtime / `onnxruntime-web`** —— 跨端 WebGPU / WASM / INT8 推理引擎
+- **Hugging Face `transformers`、`transformers.js` 与 `tokenizers`** —— 训练、蒸馏及浏览器端 BPE 分词支持
+- **PyTorch / Vite / TypeScript** —— 模型训练与扩展构建工具链
+
+### 算力支持
+- **Google Colab**（A100 / L4 / T4）—— 模型微调、双老师知识蒸馏与原生 FP16 ONNX 导出
+- **CNB（Cloud Native Build）** —— 大规模音频 ASR 批处理算力
+
+### 开发与代码辅助
+- **Google Gemini** & **Antigravity** —— 数据管线、蒸馏/词表裁剪脚本、浏览器扩展开发与工程文档整理
+
+---
+
 ## 路线图
 
 - [ ] 不支持 `shader-f16` / WebGPU 设备的 `model.int8.onnx`（`114.5 MiB`）WASM 自动回退
