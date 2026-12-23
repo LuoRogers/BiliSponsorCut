@@ -110,27 +110,39 @@ async function handleDownloadModels(baseUrl: string): Promise<EngineStatus> {
     downloadLabel = "下载 model.fp16.onnx...";
     await emitStatusUpdate();
 
-    const modelUrl = cleanBase.includes("huggingface.co")
-      ? `${cleanBase}/onnx/${MODEL_FILENAME}`
-      : `${cleanBase}/${MODEL_FILENAME}`;
+    const isHfLayout =
+      cleanBase.includes("huggingface.co") ||
+      cleanBase.includes("hf-mirror.com") ||
+      cleanBase.includes("hf.co") ||
+      cleanBase.includes("/resolve/");
+    const candidateUrls = isHfLayout
+      ? [`${cleanBase}/onnx/${MODEL_FILENAME}`, `${cleanBase}/${MODEL_FILENAME}`]
+      : [`${cleanBase}/${MODEL_FILENAME}`, `${cleanBase}/onnx/${MODEL_FILENAME}`];
 
     let lastPush = 0;
-    await downloadFileToOpfs(
-      modelUrl,
-      MODEL_FILENAME,
-      (loaded, total) => {
-        if (total > 0) {
-          const pct = 5 + Math.round((loaded / total) * 95);
-          downloadProgress = Math.min(99, pct);
-          downloadLabel = `下载模型 ${(loaded / 1024 / 1024).toFixed(1)} / ${(total / 1024 / 1024).toFixed(1)} MiB`;
-          const now = Date.now();
-          if (now - lastPush > 250) {
-            lastPush = now;
-            void emitStatusUpdate();
-          }
+    const onModelProgress = (loaded: number, total: number) => {
+      if (total > 0) {
+        const pct = 5 + Math.round((loaded / total) * 95);
+        downloadProgress = Math.min(99, pct);
+        downloadLabel = `下载模型 ${(loaded / 1024 / 1024).toFixed(1)} / ${(total / 1024 / 1024).toFixed(1)} MiB`;
+        const now = Date.now();
+        if (now - lastPush > 250) {
+          lastPush = now;
+          void emitStatusUpdate();
         }
       }
-    );
+    };
+
+    try {
+      await downloadFileToOpfs(candidateUrls[0], MODEL_FILENAME, onModelProgress);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes("HTTP 404") && candidateUrls[1]) {
+        await downloadFileToOpfs(candidateUrls[1], MODEL_FILENAME, onModelProgress);
+      } else {
+        throw err;
+      }
+    }
 
     downloadProgress = 100;
     downloadLabel = "下载完成";
