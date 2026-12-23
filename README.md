@@ -169,15 +169,20 @@ npm run build
 
 **大多数有官方字幕或 B 站 AI 字幕的视频不需要这个模型**；只有当你经常看完全没有字幕的视频、想让本地显卡直接听音转写时才需要导入。
 
-- **说明**：本仓库与主模型仓均**不包含** `SenseVoiceSmall` 权重，请按上游 [`FunAudioLLM/SenseVoiceSmall`](https://github.com/FunAudioLLM/SenseVoice) 许可自行获取并准备以下 3 个文件：
+- **去哪里下载**：由于官方 `FunAudioLLM/SenseVoiceSmall` / ModelScope `iic/SenseVoiceSmall` 仅提供 PyTorch 原版权重，不包含浏览器 WebGPU 所需的 FP16 ONNX 与 `cmvn.json`，本项目额外提供了按 `sherpa-onnx` 导出布局转换的重打包仓库：[`LuoRogers/sensevoice-small-webgpu-fp16`](https://huggingface.co/LuoRogers/sensevoice-small-webgpu-fp16)（*仓库公开后免登录直接下载；国内网络可将网址中的 `huggingface.co` 替换为 `hf-mirror.com`。本仓库仅作格式转换便利分发，遵循上游 FunASR / SenseVoice 模型许可*）。
+- **需要这 3 个文件**：
   | 文件名 | 大小 | 导入按钮（展开「高级」→ `ASR`） |
   | --- | :---: | --- |
   | `model.fp16.onnx` | `448.4 MiB` | **「模型」** |
-  | `tokens.txt` | — | **「tokens」** |
-  | `cmvn.json` | — | **「cmvn」** |
-- **导入方式**：
-  - **本地导入**：展开 **「高级」** → 找到 `ASR` 区域 → 分别点击 **「模型」**、**「tokens」**、**「cmvn」** 选择对应文件。
-  - **URL 下载**：如果把这 3 个文件放在同一可访问目录下，在 **「ASR 目录 URL」** 输入该目录地址并点击 **「下载」**。
+  | `tokens.txt` | `308 KiB` | **「tokens」** |
+  | `cmvn.json` | `12 KiB` | **「cmvn」** |
+- **导入方式**（扩展默认不预填 ASR 地址，按需手动填写即可）：
+  - **方式一：URL 一键下载（推荐）**：展开 **「高级」** → 找到 `ASR` 区域 → 在 **「ASR 目录 URL」** 手动粘贴：
+    ```text
+    https://huggingface.co/LuoRogers/sensevoice-small-webgpu-fp16/resolve/main
+    ```
+    *（国内网络可改为 `https://hf-mirror.com/LuoRogers/sensevoice-small-webgpu-fp16/resolve/main`）* → 点击右侧 **「下载」**。
+  - **方式二：手动本地导入**：先下载上面 3 个文件到电脑 → 展开 **「高级」** → 找到 `ASR` 区域 → 分别点击 **「模型」**、**「tokens」**、**「cmvn」** 选择对应文件。
 
 #### C. 整合包 `.zip` 导入（如果手头有打包好的整合包）
 
