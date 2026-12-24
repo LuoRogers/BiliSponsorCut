@@ -44,25 +44,59 @@ async function ensureOffscreenDocument(): Promise<void> {
   await creatingPromise;
 }
 
+function isWasmFatalError(errMsg?: string): boolean {
+  if (!errMsg) return false;
+  const lower = errMsg.toLowerCase();
+  return (
+    lower.includes("null function") ||
+    lower.includes("function signature mismatch") ||
+    lower.includes("memory access out of bounds")
+  );
+}
+
+async function recycleOffscreenDocument(): Promise<void> {
+  try {
+    if (await hasOffscreenDocument()) {
+      await chrome.offscreen.closeDocument();
+    }
+  } catch {
+    // ignore
+  }
+  await ensureOffscreenDocument();
+}
+
 async function forwardToOffscreen(
   msg: RuntimeMessage
 ): Promise<OffscreenResponse> {
   await ensureOffscreenDocument();
-  return new Promise((resolve) => {
-    chrome.runtime.sendMessage(
-      { ...msg, __target: "offscreen" },
-      (resp: OffscreenResponse | undefined) => {
-        if (chrome.runtime.lastError) {
-          resolve({
-            ok: false,
-            error: chrome.runtime.lastError.message || "Offscreen 通信失败",
-          });
-          return;
+  const sendOnce = (): Promise<OffscreenResponse> =>
+    new Promise((resolve) => {
+      chrome.runtime.sendMessage(
+        { ...msg, __target: "offscreen" },
+        (resp: OffscreenResponse | undefined) => {
+          if (chrome.runtime.lastError) {
+            resolve({
+              ok: false,
+              error: chrome.runtime.lastError.message || "Offscreen 通信失败",
+            });
+            return;
+          }
+          resolve(resp ?? { ok: false, error: "Offscreen 无响应" });
         }
-        resolve(resp ?? { ok: false, error: "Offscreen 无响应" });
-      }
-    );
-  });
+      );
+    });
+
+  const first = await sendOnce();
+  if (
+    !first.ok &&
+    isWasmFatalError(first.error) &&
+    (msg.type === "DETECT" || msg.type === "DETECT_FROM_AUDIO")
+  ) {
+    console.warn("[BSB-AI-BG] 检测到 WASM/ORT 状态异常，重建 Offscreen 并重试:", first.error);
+    await recycleOffscreenDocument();
+    return sendOnce();
+  }
+  return first;
 }
 
 chrome.runtime.onMessage.addListener(

@@ -17,12 +17,14 @@ import {
 import {
   getSettings,
   getStats,
+  resetSettings,
   resetStats,
   saveSettings,
 } from "../shared/storage";
 import type {
   ContentMessage,
   EngineStatus,
+  ExtensionSettings,
   LocalStats,
   OffscreenResponse,
   PageReport,
@@ -36,7 +38,131 @@ function $<T extends HTMLElement>(id: string): T {
   return el as T;
 }
 
+const headerHome = $<HTMLElement>("header-home");
+const headerSettings = $<HTMLElement>("header-settings");
+const viewHome = $<HTMLDivElement>("view-home");
+const viewSettings = $<HTMLDivElement>("view-settings");
+const btnBackHome = $<HTMLButtonElement>("btn-back-home");
+const saveToast = $<HTMLSpanElement>("save-toast");
+
+const optShowBar = $<HTMLInputElement>("opt-showbar");
+const optJpFilter = $<HTMLInputElement>("opt-jpfilter");
+const optSkipOffset = $<HTMLInputElement>("opt-skip-offset");
+const valSkipOffset = $<HTMLSpanElement>("val-skip-offset");
+const optToastDur = $<HTMLInputElement>("opt-toast-dur");
+const valToastDur = $<HTMLSpanElement>("val-toast-dur");
+const optMinLines = $<HTMLInputElement>("opt-min-lines");
+const valMinLines = $<HTMLSpanElement>("val-min-lines");
+const optJpRatio = $<HTMLInputElement>("opt-jp-ratio");
+const valJpRatio = $<HTMLSpanElement>("val-jp-ratio");
+const optCustomPp = $<HTMLInputElement>("opt-custom-pp");
+const customPpGrid = $<HTMLDivElement>("custom-pp-grid");
+const optThr = $<HTMLInputElement>("opt-thr");
+const valThr = $<HTMLSpanElement>("val-thr");
+const optGap = $<HTMLInputElement>("opt-gap");
+const valGap = $<HTMLSpanElement>("val-gap");
+const optMinDur = $<HTMLInputElement>("opt-mindur");
+const valMinDur = $<HTMLSpanElement>("val-mindur");
+const optAsrItn = $<HTMLInputElement>("opt-asr-itn");
+const optAsrLang = $<HTMLSelectElement>("opt-asr-lang");
+const optAsrChunk = $<HTMLInputElement>("opt-asr-chunk");
+const valAsrChunk = $<HTMLSpanElement>("val-asr-chunk");
+const optAsrYield = $<HTMLInputElement>("opt-asr-yield");
+const valAsrYield = $<HTMLSpanElement>("val-asr-yield");
+const optMmYield = $<HTMLInputElement>("opt-mm-yield");
+const valMmYield = $<HTMLSpanElement>("val-mm-yield");
+const optMmIdle = $<HTMLInputElement>("opt-mm-idle");
+const valMmIdle = $<HTMLSpanElement>("val-mm-idle");
+const optAsrIdle = $<HTMLInputElement>("opt-asr-idle");
+const valAsrIdle = $<HTMLSpanElement>("val-asr-idle");
+const btnResetSettings = $<HTMLButtonElement>("btn-reset-settings");
+
+let saveToastTimer: number | null = null;
+
+function flashSaved(msg = "已保存"): void {
+  saveToast.textContent = msg;
+  saveToast.classList.add("show");
+  if (saveToastTimer !== null) window.clearTimeout(saveToastTimer);
+  saveToastTimer = window.setTimeout(() => saveToast.classList.remove("show"), 1400);
+}
+
+function setView(mode: "home" | "settings"): void {
+  const isSettings = mode === "settings";
+  headerHome.classList.toggle("hidden", isSettings);
+  viewHome.classList.toggle("hidden", isSettings);
+  headerSettings.classList.toggle("hidden", !isSettings);
+  viewSettings.classList.toggle("hidden", !isSettings);
+  document.body.scrollTop = 0;
+  document.documentElement.scrollTop = 0;
+}
+
+function syncRangeTrack(el: HTMLInputElement): void {
+  const min = Number(el.min) || 0;
+  const max = Number(el.max) || 100;
+  const val = Number(el.value);
+  const pct = max > min ? ((val - min) / (max - min)) * 100 : 0;
+  el.style.setProperty("--pct", `${Math.max(0, Math.min(100, pct))}%`);
+}
+
+function syncAllRangeTracks(): void {
+  document
+    .querySelectorAll<HTMLInputElement>('#view-settings input[type="range"]')
+    .forEach(syncRangeTrack);
+}
+
+function applyAdvancedForm(s: ExtensionSettings): void {
+  optShowBar.checked = s.showBar;
+  optJpFilter.checked = s.jpFilterEnabled;
+
+  optSkipOffset.value = String(s.skipEndOffsetSec);
+  valSkipOffset.textContent = `${s.skipEndOffsetSec > 0 ? "+" : ""}${s.skipEndOffsetSec.toFixed(1)}s`;
+
+  optToastDur.value = String(s.toastDurationMs / 1000);
+  valToastDur.textContent = `${(s.toastDurationMs / 1000).toFixed(1)}s`;
+
+  optMinLines.value = String(s.minSubtitleLines);
+  valMinLines.textContent = String(s.minSubtitleLines);
+
+  const jpPct = Math.round(s.jpKanaRatioThreshold * 100);
+  optJpRatio.value = String(jpPct);
+  valJpRatio.textContent = `${jpPct}%`;
+
+  optCustomPp.checked = s.customPostProcessEnabled;
+  customPpGrid.classList.toggle("disabled", !s.customPostProcessEnabled);
+  optThr.value = String(s.customThreshold);
+  valThr.textContent = s.customThreshold.toFixed(2);
+  optGap.value = String(s.customMergeGap);
+  valGap.textContent = `${s.customMergeGap.toFixed(1)}s`;
+  optMinDur.value = String(s.customMinDur);
+  valMinDur.textContent = `${s.customMinDur.toFixed(1)}s`;
+
+  optAsrItn.checked = s.asrWithItn;
+  optAsrLang.value = String(s.asrLanguage);
+  optAsrChunk.value = String(s.asrChunkSec);
+  valAsrChunk.textContent = `${s.asrChunkSec}s`;
+
+  optAsrYield.value = String(s.asrYieldMs);
+  valAsrYield.textContent = `${s.asrYieldMs}ms`;
+  optMmYield.value = String(s.mmbertYieldMs);
+  valMmYield.textContent = `${s.mmbertYieldMs}ms`;
+  optMmIdle.value = String(s.idleUnloadMmbertSec);
+  valMmIdle.textContent = `${s.idleUnloadMmbertSec}s`;
+  optAsrIdle.value = String(s.idleUnloadAsrSec);
+  valAsrIdle.textContent = `${s.idleUnloadAsrSec}s`;
+
+  syncAllRangeTracks();
+}
+
+async function patchAndFlash(
+  patch: Partial<ExtensionSettings>,
+  msg?: string
+): Promise<void> {
+  await saveSettings(patch);
+  flashSaved(msg);
+}
+
 const webgpuBadge = $<HTMLSpanElement>("webgpu-badge");
+const btnOpenOptions = $<HTMLButtonElement>("btn-open-options");
 const webgpuWarning = $<HTMLElement>("webgpu-warning");
 const pagePhaseBadge = $<HTMLSpanElement>("page-phase-badge");
 const btnRedetect = $<HTMLButtonElement>("btn-redetect");
@@ -144,7 +270,7 @@ function renderPresets(active: PresetId): void {
     btn.title = p.desc;
     btn.innerHTML = `<span class="p-label">${p.label}</span><span class="p-thr">阈值 ${p.threshold.toFixed(2)}</span>`;
     btn.onclick = async () => {
-      await saveSettings({ preset: p.id });
+      await saveSettings({ preset: p.id, customPostProcessEnabled: false });
       renderPresets(p.id);
       flashFooter(`已切换至「${p.label}」档`);
       window.setTimeout(() => void refreshPageReport(), 120);
@@ -450,6 +576,82 @@ async function init(): Promise<void> {
   packUrlInput.value = settings.packUrl;
   renderPresets(settings.preset);
   renderStats(stats);
+  applyAdvancedForm(settings);
+
+  btnOpenOptions.onclick = () => setView("settings");
+  btnBackHome.onclick = () => setView("home");
+
+  optShowBar.onchange = () => void patchAndFlash({ showBar: optShowBar.checked });
+  optJpFilter.onchange = () => void patchAndFlash({ jpFilterEnabled: optJpFilter.checked });
+
+  optSkipOffset.oninput = () => {
+    const v = Number(optSkipOffset.value);
+    valSkipOffset.textContent = `${v > 0 ? "+" : ""}${v.toFixed(1)}s`;
+  };
+  optSkipOffset.onchange = () => void patchAndFlash({ skipEndOffsetSec: Number(optSkipOffset.value) });
+
+  optToastDur.oninput = () => {
+    valToastDur.textContent = `${Number(optToastDur.value).toFixed(1)}s`;
+  };
+  optToastDur.onchange = () =>
+    void patchAndFlash({ toastDurationMs: Math.round(Number(optToastDur.value) * 1000) });
+
+  optMinLines.oninput = () => {
+    valMinLines.textContent = optMinLines.value;
+  };
+  optMinLines.onchange = () => void patchAndFlash({ minSubtitleLines: Number(optMinLines.value) });
+
+  optJpRatio.oninput = () => {
+    valJpRatio.textContent = `${optJpRatio.value}%`;
+  };
+  optJpRatio.onchange = () => void patchAndFlash({ jpKanaRatioThreshold: Number(optJpRatio.value) / 100 });
+
+  optCustomPp.onchange = async () => {
+    const on = optCustomPp.checked;
+    customPpGrid.classList.toggle("disabled", !on);
+    await patchAndFlash({ customPostProcessEnabled: on }, on ? "已启用自定义" : "已切回预设");
+  };
+
+  optThr.oninput = () => { valThr.textContent = Number(optThr.value).toFixed(2); };
+  optThr.onchange = () => void patchAndFlash({ customThreshold: Number(optThr.value) });
+  optGap.oninput = () => { valGap.textContent = `${Number(optGap.value).toFixed(1)}s`; };
+  optGap.onchange = () => void patchAndFlash({ customMergeGap: Number(optGap.value) });
+  optMinDur.oninput = () => { valMinDur.textContent = `${Number(optMinDur.value).toFixed(1)}s`; };
+  optMinDur.onchange = () => void patchAndFlash({ customMinDur: Number(optMinDur.value) });
+
+  optAsrItn.onchange = () => void patchAndFlash({ asrWithItn: optAsrItn.checked });
+  optAsrLang.onchange = () =>
+    void patchAndFlash({ asrLanguage: Number(optAsrLang.value) === 0 ? 0 : 3 });
+  optAsrChunk.oninput = () => { valAsrChunk.textContent = `${optAsrChunk.value}s`; };
+  optAsrChunk.onchange = () => void patchAndFlash({ asrChunkSec: Number(optAsrChunk.value) });
+
+  optAsrYield.oninput = () => { valAsrYield.textContent = `${optAsrYield.value}ms`; };
+  optAsrYield.onchange = () => void patchAndFlash({ asrYieldMs: Number(optAsrYield.value) });
+  optMmYield.oninput = () => { valMmYield.textContent = `${optMmYield.value}ms`; };
+  optMmYield.onchange = () => void patchAndFlash({ mmbertYieldMs: Number(optMmYield.value) });
+  optMmIdle.oninput = () => { valMmIdle.textContent = `${optMmIdle.value}s`; };
+  optMmIdle.onchange = () => void patchAndFlash({ idleUnloadMmbertSec: Number(optMmIdle.value) });
+  optAsrIdle.oninput = () => { valAsrIdle.textContent = `${optAsrIdle.value}s`; };
+  optAsrIdle.onchange = () => void patchAndFlash({ idleUnloadAsrSec: Number(optAsrIdle.value) });
+
+  btnResetSettings.onclick = async () => {
+    const defaults = await resetSettings();
+    toggleEnabled.checked = defaults.enabled;
+    toggleAutoSkip.checked = defaults.autoSkip;
+    toggleAsr.checked = defaults.asrFallback;
+    modelUrlInput.value = defaults.modelBaseUrl;
+    asrUrlInput.value = defaults.asrBaseUrl;
+    packUrlInput.value = defaults.packUrl;
+    renderPresets(defaults.preset);
+    applyAdvancedForm(defaults);
+    flashSaved("已恢复默认");
+  };
+
+  document
+    .querySelectorAll<HTMLInputElement>('#view-settings input[type="range"]')
+    .forEach((el) => {
+      el.addEventListener("input", () => syncRangeTrack(el));
+    });
 
   importPackInput.onchange = async () => {
     const file = importPackInput.files?.[0];

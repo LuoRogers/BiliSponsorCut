@@ -796,3 +796,127 @@ body::-webkit-scrollbar-thumb {
   opacity: 1;
   visibility: visible;
 }
+
+/* 内嵌设置视图 */
+.view {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.back-btn {
+  padding: 3px 9px;
+  font-weight: 600;
+}
+
+.save-toast {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ok);
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+.save-toast.show {
+  opacity: 1;
+}
+
+.set-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text);
+}
+
+#view-settings .divider {
+  height: 1px;
+  background: #f1f2f3;
+  margin: 4px 0;
+}
+
+.range-field {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.range-field:first-of-type {
+  margin-top: 6px;
+}
+
+.range-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.val-pill {
+  background: var(--pink-soft);
+  color: var(--pink);
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  margin: 2px 0;
+  border-radius: 999px;
+  background: linear-gradient(
+    to right,
+    var(--pink) 0%,
+    var(--pink) var(--pct, 50%),
+    #e5e7eb var(--pct, 50%),
+    #e5e7eb 100%
+  );
+  outline: none;
+  cursor: pointer;
+}
+
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 2.5px solid var(--pink);
+  box-shadow: 0 1px 4px rgba(251, 114, 153, 0.35);
+  cursor: pointer;
+  transition: transform 0.12s ease;
+}
+
+input[type="range"]::-webkit-slider-thumb:hover {
+  transform: scale(1.12);
+}
+
+.mini-select {
+  background: var(--surface-soft);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 4px 8px;
+  font-size: 11px;
+}
+
+.mini-select:focus {
+  outline: none;
+  border-color: var(--pink);
+}
+
+#custom-pp-grid.disabled {
+  opacity: 0.4;
+  pointer-events: none;
+}

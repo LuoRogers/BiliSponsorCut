@@ -78,6 +78,22 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
   modelBaseUrl: DEFAULT_MODEL_BASE_URL,
   asrBaseUrl: "",
   packUrl: "",
+  skipEndOffsetSec: 0,
+  toastDurationMs: 4000,
+  minSubtitleLines: 5,
+  jpFilterEnabled: false,
+  jpKanaRatioThreshold: 0.15,
+  customPostProcessEnabled: false,
+  customThreshold: 0.75,
+  customMergeGap: 8.0,
+  customMinDur: 8.0,
+  asrLanguage: 3,
+  asrChunkSec: 15,
+  asrYieldMs: 50,
+  asrWithItn: true,
+  mmbertYieldMs: 20,
+  idleUnloadMmbertSec: 120,
+  idleUnloadAsrSec: 60,
 };
 
 export const SETTINGS_STORAGE_KEY = "bsb_ai_settings_v1";

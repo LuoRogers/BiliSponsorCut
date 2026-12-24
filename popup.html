@@ -8,229 +8,372 @@
   </head>
   <body>
     <main class="popup">
-      <header class="header">
+      <!-- 主页头部 -->
+      <header id="header-home" class="header">
         <div class="brand">
           <span class="brand-mark">BC</span>
           <h1>BiliSponsorCut</h1>
         </div>
-        <span id="webgpu-badge" class="badge badge-warn">检测中</span>
+        <div class="head-actions">
+          <span id="webgpu-badge" class="badge badge-warn">检测中</span>
+          <button id="btn-open-options" class="mini-btn">设置</button>
+        </div>
       </header>
 
-      <section id="webgpu-warning" class="alert hidden"></section>
-
-      <section id="page-report-card" class="card">
-        <div class="card-head">
-          <div class="section-title no-mb">当前视频</div>
-          <div class="head-actions">
-            <span id="page-phase-badge" class="badge badge-muted">非播放页</span>
-            <button id="btn-redetect" class="mini-btn hidden" title="重新检测当前视频">重检</button>
-          </div>
+      <!-- 设置视图头部 -->
+      <header id="header-settings" class="header hidden">
+        <div class="brand">
+          <button id="btn-back-home" class="mini-btn back-btn">← 返回</button>
+          <h1>设置</h1>
         </div>
-        <div id="page-empty" class="muted-line">请在 B 站播放页打开</div>
-        <div id="page-body" class="hidden">
-          <div id="page-title" class="page-title"></div>
-          <div id="page-meta" class="page-meta"></div>
+        <span id="save-toast" class="save-toast">已保存</span>
+      </header>
 
-          <div id="segment-list" class="segment-list"></div>
+      <!-- 主页视图 -->
+      <div id="view-home" class="view">
+        <section id="webgpu-warning" class="alert hidden"></section>
 
-          <div id="timing-grid" class="timing-grid"></div>
-          <div id="bucket-line" class="bucket-line hidden"></div>
-        </div>
-      </section>
+        <section id="page-report-card" class="card">
+          <div class="card-head">
+            <div class="section-title no-mb">当前视频</div>
+            <div class="head-actions">
+              <span id="page-phase-badge" class="badge badge-muted">非播放页</span>
+              <button id="btn-redetect" class="mini-btn hidden" title="重新检测当前视频">重检</button>
+            </div>
+          </div>
+          <div id="page-empty" class="muted-line">请在 B 站播放页打开</div>
+          <div id="page-body" class="hidden">
+            <div id="page-title" class="page-title"></div>
+            <div id="page-meta" class="page-meta"></div>
 
-      <section class="card">
-        <div class="card-head">
-          <div class="section-title no-mb">统计</div>
-          <button id="btn-reset-stats" class="mini-btn" title="重置累计统计">重置</button>
-        </div>
-        <div class="stats-grid">
-          <div class="stat-item">
-            <span id="stat-videos" class="stat-val">0</span>
-            <span class="stat-label">视频</span>
-          </div>
-          <div class="stat-item">
-            <span id="stat-segments" class="stat-val">0</span>
-            <span class="stat-label">命中</span>
-          </div>
-          <div class="stat-item">
-            <span id="stat-skips" class="stat-val">0</span>
-            <span class="stat-label">跳过</span>
-          </div>
-          <div class="stat-item">
-            <span id="stat-saved" class="stat-val">0s</span>
-            <span class="stat-label">省时</span>
-          </div>
-        </div>
-      </section>
+            <div id="segment-list" class="segment-list"></div>
 
-      <section class="card">
-        <div class="toggle-grid">
-          <label class="toggle-tile">
-            <span class="label-with-tip">
-              <strong>启用检测</strong>
-              <span class="tip tip-left" data-tip="进入 B 站视频页自动识别商单">?</span>
-            </span>
-            <span class="switch switch-sm">
-              <input id="toggle-enabled" type="checkbox" />
-              <span class="slider"></span>
-            </span>
+            <div id="timing-grid" class="timing-grid"></div>
+            <div id="bucket-line" class="bucket-line hidden"></div>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <div class="section-title no-mb">统计</div>
+            <button id="btn-reset-stats" class="mini-btn">重置</button>
+          </div>
+          <div class="stats-grid">
+            <div class="stat-item">
+              <span id="stat-videos" class="stat-val">0</span>
+              <span class="stat-label">视频</span>
+            </div>
+            <div class="stat-item">
+              <span id="stat-segments" class="stat-val">0</span>
+              <span class="stat-label">命中</span>
+            </div>
+            <div class="stat-item">
+              <span id="stat-skips" class="stat-val">0</span>
+              <span class="stat-label">跳过</span>
+            </div>
+            <div class="stat-item">
+              <span id="stat-saved" class="stat-val">0s</span>
+              <span class="stat-label">省时</span>
+            </div>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="toggle-grid">
+            <label class="toggle-tile">
+              <span class="label-with-tip">
+                <strong>启用检测</strong>
+                <span class="tip tip-left" data-tip="进入 B 站视频页自动识别商单">?</span>
+              </span>
+              <span class="switch switch-sm">
+                <input id="toggle-enabled" type="checkbox" />
+                <span class="slider"></span>
+              </span>
+            </label>
+            <label class="toggle-tile">
+              <span class="label-with-tip">
+                <strong>自动跳过</strong>
+                <span class="tip" data-tip="关闭后仅高亮进度条并弹窗手动跳过">?</span>
+              </span>
+              <span class="switch switch-sm">
+                <input id="toggle-autoskip" type="checkbox" />
+                <span class="slider"></span>
+              </span>
+            </label>
+            <label class="toggle-tile">
+              <span class="label-with-tip">
+                <strong>ASR 兜底</strong>
+                <span class="tip tip-right" data-tip="无 CC 字幕时用本地 SenseVoiceSmall WebGPU 转写">?</span>
+              </span>
+              <span class="switch switch-sm">
+                <input id="toggle-asr" type="checkbox" />
+                <span class="slider"></span>
+              </span>
+            </label>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="section-title label-with-tip">
+            <span>灵敏度</span>
+            <span class="tip tip-left" data-tip="切换预设即时重绘进度条，零重推">?</span>
+          </div>
+          <div id="preset-group" class="preset-group"></div>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <div class="section-title no-mb label-with-tip">
+              <span>模型</span>
+              <span class="tip tip-left" data-tip="闲置自动卸载释放内存（可在设置页调整时长）">?</span>
+            </div>
+            <div class="mem-bar">
+              <span id="mem-pill-main" class="mem-pill"><i class="dot"></i>主</span>
+              <span id="mem-pill-asr" class="mem-pill"><i class="dot"></i>ASR</span>
+              <button id="btn-release-mem" class="mini-btn">释放</button>
+            </div>
+          </div>
+
+          <div class="status-grid" style="margin-bottom:8px;">
+            <div class="status-item">
+              <span class="label label-with-tip">
+                <span>主模型</span>
+                <span class="tip tip-left" data-tip="mmbert-small-v5-pruned FP16">?</span>
+              </span>
+              <span id="sponsor-summary" class="value">—</span>
+            </div>
+            <div class="status-item">
+              <span class="label label-with-tip">
+                <span>ASR</span>
+                <span class="tip tip-right" data-tip="SenseVoiceSmall FP16">?</span>
+              </span>
+              <span id="asr-summary" class="value">—</span>
+            </div>
+          </div>
+
+          <label class="btn primary file-btn" style="width:100%;padding:8px 10px;margin-bottom:8px;">
+            导入整合包 (.zip)
+            <input id="import-pack" type="file" accept=".zip" hidden />
           </label>
-          <label class="toggle-tile">
+
+          <div class="url-row" style="margin-bottom:6px;">
+            <input id="pack-url-input" type="url" placeholder="整合包 .zip URL" />
+            <button id="btn-download-pack" class="btn secondary">下载</button>
+          </div>
+
+          <div id="progress-wrap" class="progress-wrap hidden" style="margin-top:8px;">
+            <div class="progress-bar">
+              <div id="progress-fill" class="progress-fill"></div>
+            </div>
+            <div id="progress-label" class="progress-label"></div>
+          </div>
+
+          <div id="error-box" class="error-box hidden"></div>
+
+          <details class="adv-details">
+            <summary>单独替换</summary>
+            <div class="adv-body">
+              <div class="status-grid" style="margin-bottom:6px;">
+                <div class="status-item">
+                  <span class="label">mmBERT</span>
+                  <span id="model-status" class="value">—</span>
+                </div>
+                <div class="status-item">
+                  <span class="label">tokenizer</span>
+                  <span id="tok-status" class="value">—</span>
+                </div>
+              </div>
+              <div class="url-row">
+                <input id="model-url-input" type="url" placeholder="主模型目录 URL" />
+                <button id="btn-download" class="btn primary">下载</button>
+              </div>
+              <div class="action-row" style="margin-bottom:10px;">
+                <label class="btn secondary file-btn">模型<input id="import-model" type="file" accept=".onnx" hidden /></label>
+                <label class="btn secondary file-btn">词表<input id="import-tok" type="file" accept=".json" hidden /></label>
+                <button id="btn-clear-models" class="btn danger">清除</button>
+              </div>
+
+              <div class="divider"></div>
+              <div class="section-title" style="margin-top:8px;">ASR</div>
+              <div class="status-grid" style="grid-template-columns: repeat(3, 1fr);margin-bottom:6px;">
+                <div class="status-item">
+                  <span class="label">model</span>
+                  <span id="asr-model-status" class="value">—</span>
+                </div>
+                <div class="status-item">
+                  <span class="label">tokens</span>
+                  <span id="asr-tok-status" class="value">—</span>
+                </div>
+                <div class="status-item">
+                  <span class="label">cmvn</span>
+                  <span id="asr-cmvn-status" class="value">—</span>
+                </div>
+              </div>
+              <div class="url-row">
+                <input id="asr-url-input" type="url" placeholder="ASR 目录 URL" />
+                <button id="btn-download-asr" class="btn primary">下载</button>
+              </div>
+              <div class="action-row" style="grid-template-columns: repeat(4, 1fr);">
+                <label class="btn secondary file-btn" style="font-size:11px;padding:5px 4px;">模型<input id="import-asr-model" type="file" accept=".onnx" hidden /></label>
+                <label class="btn secondary file-btn" style="font-size:11px;padding:5px 4px;">tokens<input id="import-asr-tok" type="file" accept=".txt" hidden /></label>
+                <label class="btn secondary file-btn" style="font-size:11px;padding:5px 4px;">cmvn<input id="import-asr-cmvn" type="file" accept=".json" hidden /></label>
+                <button id="btn-clear-asr" class="btn danger" style="font-size:11px;padding:5px 4px;">清除</button>
+              </div>
+            </div>
+          </details>
+        </section>
+
+        <footer class="footer">
+          <button id="btn-clear-cache" class="link-btn">清缓存</button>
+          <span id="footer-msg" class="footer-msg"></span>
+        </footer>
+      </div>
+
+      <!-- 设置视图（仅包含主页没有的进阶参数） -->
+      <div id="view-settings" class="view hidden">
+        <section class="card">
+          <div class="section-title">检测与跳过</div>
+          <div class="set-row">
+            <span>进度条高亮</span>
+            <label class="switch switch-sm"><input id="opt-showbar" type="checkbox" /><span class="slider"></span></label>
+          </div>
+          <div class="divider"></div>
+          <div class="set-row">
             <span class="label-with-tip">
-              <strong>自动跳过</strong>
-              <span class="tip" data-tip="关闭后仅高亮进度条并弹窗手动跳过">?</span>
+              <span>日语错译过滤</span>
+              <span class="tip tip-left" data-tip="跳过日文假名占比过高的错译字幕">?</span>
             </span>
-            <span class="switch switch-sm">
-              <input id="toggle-autoskip" type="checkbox" />
-              <span class="slider"></span>
-            </span>
-          </label>
-          <label class="toggle-tile">
-            <span class="label-with-tip">
-              <strong>ASR 兜底</strong>
-              <span class="tip tip-right" data-tip="无 CC 字幕时用本地 SenseVoiceSmall WebGPU 转写">?</span>
-            </span>
-            <span class="switch switch-sm">
-              <input id="toggle-asr" type="checkbox" />
-              <span class="slider"></span>
-            </span>
-          </label>
-        </div>
-      </section>
-
-      <section class="card">
-        <div class="section-title label-with-tip">
-          <span>灵敏度</span>
-          <span class="tip tip-left" data-tip="切换预设即时重绘进度条，零重推">?</span>
-        </div>
-        <div id="preset-group" class="preset-group"></div>
-      </section>
-
-      <section class="card">
-        <div class="card-head">
-          <div class="section-title no-mb label-with-tip">
-            <span>模型</span>
-            <span class="tip tip-left" data-tip="闲置自动卸载释放内存（主模型 2m / ASR 1m）">?</span>
+            <label class="switch switch-sm"><input id="opt-jpfilter" type="checkbox" /><span class="slider"></span></label>
           </div>
-          <div class="mem-bar">
-            <span id="mem-pill-main" class="mem-pill"><i class="dot"></i>主</span>
-            <span id="mem-pill-asr" class="mem-pill"><i class="dot"></i>ASR</span>
-            <button id="btn-release-mem" class="mini-btn">释放</button>
+          <div class="divider"></div>
+          <div class="range-field">
+            <div class="range-head">
+              <span class="label-with-tip">
+                <span>跳过结束偏移</span>
+                <span class="tip tip-left" data-tip="负数提前结束，避免切掉正片开头">?</span>
+              </span>
+              <span class="val-pill" id="val-skip-offset">0.0s</span>
+            </div>
+            <input id="opt-skip-offset" type="range" min="-3" max="2" step="0.5" />
           </div>
-        </div>
-
-        <div class="status-grid" style="margin-bottom:8px;">
-          <div class="status-item">
-            <span class="label label-with-tip">
-              <span>主模型</span>
-              <span class="tip tip-left" data-tip="mmbert-small-v5-pruned FP16">?</span>
-            </span>
-            <span id="sponsor-summary" class="value">—</span>
+          <div class="range-field">
+            <div class="range-head">
+              <span>撤销 Toast 时长</span>
+              <span class="val-pill" id="val-toast-dur">4.0s</span>
+            </div>
+            <input id="opt-toast-dur" type="range" min="1.5" max="10" step="0.5" />
           </div>
-          <div class="status-item">
-            <span class="label label-with-tip">
-              <span>ASR</span>
-              <span class="tip tip-right" data-tip="SenseVoiceSmall FP16">?</span>
-            </span>
-            <span id="asr-summary" class="value">—</span>
+          <div class="range-field">
+            <div class="range-head">
+              <span>最少字幕行数</span>
+              <span class="val-pill" id="val-min-lines">5</span>
+            </div>
+            <input id="opt-min-lines" type="range" min="1" max="30" step="1" />
           </div>
-        </div>
-
-        <label class="btn primary file-btn" style="width:100%;padding:8px 10px;margin-bottom:8px;">
-          导入整合包 (.zip)
-          <input id="import-pack" type="file" accept=".zip" hidden />
-        </label>
-
-        <div class="url-row" style="margin-bottom:6px;">
-          <input
-            id="pack-url-input"
-            type="url"
-            placeholder="整合包 .zip URL"
-          />
-          <button id="btn-download-pack" class="btn secondary">下载</button>
-        </div>
-
-        <div id="progress-wrap" class="progress-wrap hidden" style="margin-top:8px;">
-          <div class="progress-bar">
-            <div id="progress-fill" class="progress-fill"></div>
+          <div class="range-field">
+            <div class="range-head">
+              <span>假名过滤占比</span>
+              <span class="val-pill" id="val-jp-ratio">15%</span>
+            </div>
+            <input id="opt-jp-ratio" type="range" min="5" max="50" step="5" />
           </div>
-          <div id="progress-label" class="progress-label"></div>
-        </div>
+        </section>
 
-        <div id="error-box" class="error-box hidden"></div>
-
-        <details class="adv-details">
-          <summary>高级</summary>
-          <div class="adv-body">
-            <div class="status-grid" style="margin-bottom:6px;">
-              <div class="status-item">
-                <span class="label">mmBERT</span>
-                <span id="model-status" class="value">—</span>
+        <section class="card">
+          <div class="card-head" style="margin-bottom:6px;">
+            <div class="section-title no-mb label-with-tip">
+              <span>自定义后处理</span>
+              <span class="tip tip-left" data-tip="开启后覆盖主页的三档预设">?</span>
+            </div>
+            <label class="switch switch-sm"><input id="opt-custom-pp" type="checkbox" /><span class="slider"></span></label>
+          </div>
+          <div id="custom-pp-grid">
+            <div class="range-field">
+              <div class="range-head">
+                <span>threshold</span>
+                <span class="val-pill" id="val-thr">0.75</span>
               </div>
-              <div class="status-item">
-                <span class="label">tokenizer</span>
-                <span id="tok-status" class="value">—</span>
+              <input id="opt-thr" type="range" min="0.30" max="0.99" step="0.01" />
+            </div>
+            <div class="range-field">
+              <div class="range-head">
+                <span>merge_gap</span>
+                <span class="val-pill" id="val-gap">8.0s</span>
               </div>
+              <input id="opt-gap" type="range" min="0" max="30" step="0.5" />
             </div>
-            <div class="url-row">
-              <input id="model-url-input" type="url" placeholder="主模型目录 URL" />
-              <button id="btn-download" class="btn primary">下载</button>
-            </div>
-            <div class="action-row" style="margin-bottom:10px;">
-              <label class="btn secondary file-btn" title="导入 mmBERT model.fp16.onnx">
-                模型
-                <input id="import-model" type="file" accept=".onnx" hidden />
-              </label>
-              <label class="btn secondary file-btn" title="导入 tokenizer.json">
-                词表
-                <input id="import-tok" type="file" accept=".json" hidden />
-              </label>
-              <button id="btn-clear-models" class="btn danger" title="清除主模型">清除</button>
-            </div>
-
-            <div class="divider"></div>
-            <div class="section-title" style="margin-top:8px;">ASR</div>
-            <div class="status-grid" style="grid-template-columns: repeat(3, 1fr);margin-bottom:6px;">
-              <div class="status-item">
-                <span class="label">model</span>
-                <span id="asr-model-status" class="value">—</span>
+            <div class="range-field">
+              <div class="range-head">
+                <span>min_dur</span>
+                <span class="val-pill" id="val-mindur">8.0s</span>
               </div>
-              <div class="status-item">
-                <span class="label">tokens</span>
-                <span id="asr-tok-status" class="value">—</span>
-              </div>
-              <div class="status-item">
-                <span class="label">cmvn</span>
-                <span id="asr-cmvn-status" class="value">—</span>
-              </div>
-            </div>
-            <div class="url-row">
-              <input id="asr-url-input" type="url" placeholder="ASR 目录 URL" />
-              <button id="btn-download-asr" class="btn primary">下载</button>
-            </div>
-            <div class="action-row" style="grid-template-columns: repeat(4, 1fr);">
-              <label class="btn secondary file-btn" style="font-size:11px;padding:5px 4px;" title="导入 SenseVoiceSmall model.fp16.onnx">
-                模型
-                <input id="import-asr-model" type="file" accept=".onnx" hidden />
-              </label>
-              <label class="btn secondary file-btn" style="font-size:11px;padding:5px 4px;" title="导入 tokens.txt">
-                tokens
-                <input id="import-asr-tok" type="file" accept=".txt" hidden />
-              </label>
-              <label class="btn secondary file-btn" style="font-size:11px;padding:5px 4px;" title="导入 cmvn.json">
-                cmvn
-                <input id="import-asr-cmvn" type="file" accept=".json" hidden />
-              </label>
-              <button id="btn-clear-asr" class="btn danger" style="font-size:11px;padding:5px 4px;" title="清除 ASR 模型">清除</button>
+              <input id="opt-mindur" type="range" min="0" max="60" step="0.5" />
             </div>
           </div>
-        </details>
-      </section>
+        </section>
 
-      <footer class="footer">
-        <button id="btn-clear-cache" class="link-btn" title="清除 IndexedDB 行级概率缓存">清缓存</button>
-        <span id="footer-msg" class="footer-msg"></span>
-      </footer>
+        <section class="card">
+          <div class="section-title">ASR 进阶</div>
+          <div class="set-row">
+            <span>标点与数字 ITN</span>
+            <label class="switch switch-sm"><input id="opt-asr-itn" type="checkbox" /><span class="slider"></span></label>
+          </div>
+          <div class="divider"></div>
+          <div class="set-row">
+            <span>识别语言</span>
+            <select id="opt-asr-lang" class="mini-select">
+              <option value="3">中文 (zh)</option>
+              <option value="0">自动 (auto)</option>
+            </select>
+          </div>
+          <div class="range-field" style="margin-top:8px;">
+            <div class="range-head">
+              <span>静音切分块长</span>
+              <span class="val-pill" id="val-asr-chunk">15s</span>
+            </div>
+            <input id="opt-asr-chunk" type="range" min="8" max="30" step="1" />
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="section-title">性能与内存</div>
+          <div class="range-field">
+            <div class="range-head">
+              <span class="label-with-tip">
+                <span>ASR 块间让出 GPU</span>
+                <span class="tip tip-left" data-tip="调大可进一步降低播放掉帧">?</span>
+              </span>
+              <span class="val-pill" id="val-asr-yield">50ms</span>
+            </div>
+            <input id="opt-asr-yield" type="range" min="0" max="200" step="10" />
+          </div>
+          <div class="range-field">
+            <div class="range-head">
+              <span>主模型窗口间让出</span>
+              <span class="val-pill" id="val-mm-yield">20ms</span>
+            </div>
+            <input id="opt-mm-yield" type="range" min="0" max="100" step="5" />
+          </div>
+          <div class="range-field">
+            <div class="range-head">
+              <span>主模型闲置卸载</span>
+              <span class="val-pill" id="val-mm-idle">120s</span>
+            </div>
+            <input id="opt-mm-idle" type="range" min="10" max="600" step="10" />
+          </div>
+          <div class="range-field">
+            <div class="range-head">
+              <span>ASR 闲置卸载</span>
+              <span class="val-pill" id="val-asr-idle">60s</span>
+            </div>
+            <input id="opt-asr-idle" type="range" min="10" max="600" step="10" />
+          </div>
+        </section>
+
+        <footer class="footer">
+          <button id="btn-reset-settings" class="btn danger" style="width:100%;">恢复默认参数</button>
+        </footer>
+      </div>
     </main>
 
     <script type="module" src="/src/popup/main.ts"></script>

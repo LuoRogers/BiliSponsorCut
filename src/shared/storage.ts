@@ -1,9 +1,5 @@
-import {
-  DEFAULT_SETTINGS,
-  SETTINGS_STORAGE_KEY,
-  STATS_STORAGE_KEY,
-} from "./constants";
-import type { ExtensionSettings, LocalStats } from "./types";
+import { DEFAULT_SETTINGS, PRESETS, SETTINGS_STORAGE_KEY, STATS_STORAGE_KEY } from "./constants";
+import type { ExtensionSettings, LocalStats, PresetConfig } from "./types";
 
 const DEFAULT_STATS: LocalStats = {
   totalVideos: 0,
@@ -12,6 +8,30 @@ const DEFAULT_STATS: LocalStats = {
   totalSkips: 0,
   totalSavedSeconds: 0,
 };
+
+function clampNum(val: unknown, min: number, max: number, fallback: number): number {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, n));
+}
+
+export function getActivePostProcessConfig(
+  settings: ExtensionSettings
+): Pick<PresetConfig, "threshold" | "mergeGap" | "minDur"> {
+  if (settings.customPostProcessEnabled) {
+    return {
+      threshold: settings.customThreshold,
+      mergeGap: settings.customMergeGap,
+      minDur: settings.customMinDur,
+    };
+  }
+  const p = PRESETS[settings.preset] ?? PRESETS.balanced;
+  return {
+    threshold: p.threshold,
+    mergeGap: p.mergeGap,
+    minDur: p.minDur,
+  };
+}
 
 export async function getSettings(): Promise<ExtensionSettings> {
   const res = await chrome.storage.local.get(SETTINGS_STORAGE_KEY);
@@ -43,6 +63,70 @@ export async function getSettings(): Promise<ExtensionSettings> {
       typeof raw?.packUrl === "string"
         ? raw.packUrl.trim()
         : DEFAULT_SETTINGS.packUrl,
+    skipEndOffsetSec: clampNum(
+      raw?.skipEndOffsetSec,
+      -3,
+      2,
+      DEFAULT_SETTINGS.skipEndOffsetSec
+    ),
+    toastDurationMs: Math.round(
+      clampNum(raw?.toastDurationMs, 1500, 10000, DEFAULT_SETTINGS.toastDurationMs)
+    ),
+    minSubtitleLines: Math.round(
+      clampNum(raw?.minSubtitleLines, 1, 30, DEFAULT_SETTINGS.minSubtitleLines)
+    ),
+    jpFilterEnabled:
+      typeof raw?.jpFilterEnabled === "boolean"
+        ? raw.jpFilterEnabled
+        : DEFAULT_SETTINGS.jpFilterEnabled,
+    jpKanaRatioThreshold: clampNum(
+      raw?.jpKanaRatioThreshold,
+      0.05,
+      0.5,
+      DEFAULT_SETTINGS.jpKanaRatioThreshold
+    ),
+    customPostProcessEnabled:
+      typeof raw?.customPostProcessEnabled === "boolean"
+        ? raw.customPostProcessEnabled
+        : DEFAULT_SETTINGS.customPostProcessEnabled,
+    customThreshold: clampNum(
+      raw?.customThreshold,
+      0.3,
+      0.99,
+      DEFAULT_SETTINGS.customThreshold
+    ),
+    customMergeGap: clampNum(
+      raw?.customMergeGap,
+      0,
+      30,
+      DEFAULT_SETTINGS.customMergeGap
+    ),
+    customMinDur: clampNum(
+      raw?.customMinDur,
+      0,
+      60,
+      DEFAULT_SETTINGS.customMinDur
+    ),
+    asrLanguage: raw?.asrLanguage === 0 ? 0 : 3,
+    asrChunkSec: Math.round(
+      clampNum(raw?.asrChunkSec, 8, 30, DEFAULT_SETTINGS.asrChunkSec)
+    ),
+    asrYieldMs: Math.round(
+      clampNum(raw?.asrYieldMs, 0, 200, DEFAULT_SETTINGS.asrYieldMs)
+    ),
+    asrWithItn:
+      typeof raw?.asrWithItn === "boolean"
+        ? raw.asrWithItn
+        : DEFAULT_SETTINGS.asrWithItn,
+    mmbertYieldMs: Math.round(
+      clampNum(raw?.mmbertYieldMs, 0, 100, DEFAULT_SETTINGS.mmbertYieldMs)
+    ),
+    idleUnloadMmbertSec: Math.round(
+      clampNum(raw?.idleUnloadMmbertSec, 10, 600, DEFAULT_SETTINGS.idleUnloadMmbertSec)
+    ),
+    idleUnloadAsrSec: Math.round(
+      clampNum(raw?.idleUnloadAsrSec, 10, 600, DEFAULT_SETTINGS.idleUnloadAsrSec)
+    ),
   };
 }
 
@@ -67,6 +151,11 @@ export async function saveSettings(
   return next;
 }
 
+export async function resetSettings(): Promise<ExtensionSettings> {
+  await chrome.storage.local.set({ [SETTINGS_STORAGE_KEY]: DEFAULT_SETTINGS });
+  return { ...DEFAULT_SETTINGS };
+}
+
 export async function getStats(): Promise<LocalStats> {
   const res = await chrome.storage.local.get(STATS_STORAGE_KEY);
   const raw = res[STATS_STORAGE_KEY] as Partial<LocalStats> | undefined;
@@ -86,9 +175,9 @@ export async function bumpStats(delta: Partial<LocalStats>): Promise<LocalStats>
     sponsorVideos: cur.sponsorVideos + (delta.sponsorVideos ?? 0),
     totalSegments: cur.totalSegments + (delta.totalSegments ?? 0),
     totalSkips: cur.totalSkips + (delta.totalSkips ?? 0),
-    totalSavedSeconds: Math.round(
-      (cur.totalSavedSeconds + (delta.totalSavedSeconds ?? 0)) * 10
-    ) / 10,
+    totalSavedSeconds:
+      Math.round((cur.totalSavedSeconds + (delta.totalSavedSeconds ?? 0)) * 10) /
+      10,
   };
   await chrome.storage.local.set({ [STATS_STORAGE_KEY]: next });
   return next;

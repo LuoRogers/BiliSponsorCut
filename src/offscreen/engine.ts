@@ -39,7 +39,7 @@ function clearIdleTimer(): void {
   }
 }
 
-function touchIdleTimer(): void {
+function touchIdleTimer(timeoutMs = IDLE_UNLOAD_MMBERT_MS): void {
   clearIdleTimer();
   idleTimer = self.setTimeout(() => {
     idleTimer = null;
@@ -47,7 +47,7 @@ function touchIdleTimer(): void {
       console.log("[BSB-AI-WebGPU] mmBERT 闲置超时，自动释放内存");
       void releaseSession().then(() => onIdleRelease?.());
     }
-  }, IDLE_UNLOAD_MMBERT_MS);
+  }, Math.max(10_000, timeoutMs));
 }
 
 function configureOrt(): void {
@@ -120,7 +120,7 @@ export function isSessionLoaded(): boolean {
   return session !== null;
 }
 
-export async function releaseSession(): Promise<void> {
+async function releaseSessionRaw(): Promise<void> {
   clearIdleTimer();
   const prev = session;
   session = null;
@@ -133,6 +133,16 @@ export async function releaseSession(): Promise<void> {
       // ignore release errors
     }
   }
+}
+
+export function releaseSession(): Promise<void> {
+  clearIdleTimer();
+  const task = inferQueue.then(
+    () => releaseSessionRaw(),
+    () => releaseSessionRaw()
+  );
+  inferQueue = task.catch(() => {});
+  return task;
 }
 
 async function ensureSessionLoaded(): Promise<void> {
@@ -166,11 +176,17 @@ async function ensureSessionLoaded(): Promise<void> {
 }
 
 async function runInferenceInternal(input: DetectInput): Promise<DetectOutput> {
+  clearIdleTimer();
   const t0 = performance.now();
-  const tLoadStart = performance.now();
-  await ensureSessionLoaded();
-  const tok = await loadTokenizerFromOpfs();
-  const sessionLoadMs = Math.round(performance.now() - tLoadStart);
+  const idleMs =
+    typeof input.runtimeOptions?.idleUnloadMmbertSec === "number"
+      ? input.runtimeOptions.idleUnloadMmbertSec * 1000
+      : IDLE_UNLOAD_MMBERT_MS;
+  try {
+    const tLoadStart = performance.now();
+    await ensureSessionLoaded();
+    const tok = await loadTokenizerFromOpfs();
+    const sessionLoadMs = Math.round(performance.now() - tLoadStart);
 
   const activeSession = session;
   if (!activeSession) {
@@ -249,8 +265,10 @@ async function runInferenceInternal(input: DetectInput): Promise<DetectOutput> {
     attentionMaskTensor.dispose();
     logitsTensor.dispose();
 
-    // 多窗口之间小幅让出 GPU 时间片，保证视频播放流畅
-    await new Promise((r) => self.setTimeout(r, 20));
+    const yieldMs = input.runtimeOptions?.mmbertYieldMs ?? 20;
+    if (yieldMs > 0) {
+      await new Promise((r) => self.setTimeout(r, yieldMs));
+    }
   }
   const inferOnlyMs = Math.round(performance.now() - tInferStart);
 
@@ -264,7 +282,6 @@ async function runInferenceInternal(input: DetectInput): Promise<DetectOutput> {
 
   const totalInferMs = Math.round(performance.now() - t0);
   const segments = mergeProbsToSegments(timesProbs, PRESETS.balanced);
-  touchIdleTimer();
 
   return {
     bvid: input.bvid,
@@ -285,6 +302,11 @@ async function runInferenceInternal(input: DetectInput): Promise<DetectOutput> {
     timesProbs,
     segments,
   };
+  } finally {
+    if (session) {
+      touchIdleTimer(idleMs);
+    }
+  }
 }
 
 /**

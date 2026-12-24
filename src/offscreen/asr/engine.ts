@@ -5,7 +5,7 @@ import {
   ASR_TOKENS_FILENAME,
   IDLE_UNLOAD_ASR_MS,
 } from "../../shared/constants";
-import type { SubtitleLine } from "../../shared/types";
+import type { InferRuntimeOptions, SubtitleLine } from "../../shared/types";
 import { detectWebGpuSupport } from "../engine";
 import { readAsrFileBuffer, readAsrFileText } from "../opfs";
 import { ctcGreedyDecode, parseTokensTxt, stampsToSubtitleLines } from "./ctc";
@@ -30,7 +30,7 @@ function clearAsrIdleTimer(): void {
   }
 }
 
-function touchAsrIdleTimer(): void {
+function touchAsrIdleTimer(timeoutMs = IDLE_UNLOAD_ASR_MS): void {
   clearAsrIdleTimer();
   asrIdleTimer = self.setTimeout(() => {
     asrIdleTimer = null;
@@ -38,14 +38,14 @@ function touchAsrIdleTimer(): void {
       console.log("[BSB-AI-WebGPU] SenseVoiceSmall 闲置超时，自动释放内存");
       void releaseAsrSession().then(() => onAsrIdleRelease?.());
     }
-  }, IDLE_UNLOAD_ASR_MS);
+  }, Math.max(10_000, timeoutMs));
 }
 
 export function isAsrSessionLoaded(): boolean {
   return asrSession !== null;
 }
 
-export async function releaseAsrSession(): Promise<void> {
+async function releaseAsrSessionRaw(): Promise<void> {
   clearAsrIdleTimer();
   const prev = asrSession;
   asrSession = null;
@@ -59,6 +59,16 @@ export async function releaseAsrSession(): Promise<void> {
       // ignore
     }
   }
+}
+
+export function releaseAsrSession(): Promise<void> {
+  clearAsrIdleTimer();
+  const task = asrQueue.then(
+    () => releaseAsrSessionRaw(),
+    () => releaseAsrSessionRaw()
+  );
+  asrQueue = task.catch(() => {});
+  return task;
 }
 
 async function ensureAsrLoaded(): Promise<void> {
@@ -214,26 +224,38 @@ async function fetchAudioWithFallback(audioUrls: string[]): Promise<ArrayBuffer>
 }
 
 async function transcribeFromAudioUrlInternal(
-  audioUrls: string[]
+  audioUrls: string[],
+  runtimeOptions?: InferRuntimeOptions
 ): Promise<AsrTranscribeResult> {
-  const tFetch0 = performance.now();
-  const audioBuf = await fetchAudioWithFallback(audioUrls);
-  const audioFetchMs = Math.round(performance.now() - tFetch0);
+  clearAsrIdleTimer();
+  const idleMs =
+    typeof runtimeOptions?.idleUnloadAsrSec === "number"
+      ? runtimeOptions.idleUnloadAsrSec * 1000
+      : IDLE_UNLOAD_ASR_MS;
+  try {
+    const tFetch0 = performance.now();
+    const audioBuf = await fetchAudioWithFallback(audioUrls);
+    const audioFetchMs = Math.round(performance.now() - tFetch0);
 
-  const tDec0 = performance.now();
-  const pcm = await decodeAudioToPcm16k(audioBuf);
-  const decodeMs = Math.round(performance.now() - tDec0);
+    const tDec0 = performance.now();
+    const pcm = await decodeAudioToPcm16k(audioBuf);
+    const decodeMs = Math.round(performance.now() - tDec0);
 
-  const tAsr0 = performance.now();
-  await ensureAsrLoaded();
-  const activeSession = asrSession;
-  const tokens = asrTokens;
-  const cmvn = asrCmvn;
-  if (!activeSession || !tokens || !cmvn) {
-    throw new Error("ASR 推理会话未就绪");
-  }
+    const tAsr0 = performance.now();
+    await ensureAsrLoaded();
+    const activeSession = asrSession;
+    const tokens = asrTokens;
+    const cmvn = asrCmvn;
+    if (!activeSession || !tokens || !cmvn) {
+      throw new Error("ASR 推理会话未就绪");
+    }
 
-  const chunks = splitPcmIntoChunks(pcm, 15, 16000);
+    const chunkSec = runtimeOptions?.asrChunkSec ?? 15;
+    const langId = runtimeOptions?.asrLanguage ?? 3;
+    const tnId = runtimeOptions?.asrWithItn === false ? 15 : 14;
+    const yieldMs = runtimeOptions?.asrYieldMs ?? 50;
+
+  const chunks = splitPcmIntoChunks(pcm, chunkSec, 16000);
   const allLines: SubtitleLine[] = [];
 
   for (const ck of chunks) {
@@ -250,8 +272,8 @@ async function transcribeFromAudioUrlInternal(
       Int32Array.from([feat.lfrFrames]),
       [1]
     );
-    const langTensor = new ort.Tensor("int32", Int32Array.from([3]), [1]); // zh
-    const tnTensor = new ort.Tensor("int32", Int32Array.from([14]), [1]); // with_itn
+    const langTensor = new ort.Tensor("int32", Int32Array.from([langId]), [1]);
+    const tnTensor = new ort.Tensor("int32", Int32Array.from([tnId]), [1]);
 
     const outputs = await activeSession.run({
       x: xTensor,
@@ -280,29 +302,35 @@ async function transcribeFromAudioUrlInternal(
     tnTensor.dispose();
     logitsTensor.dispose();
 
-    // 主动让出 GPU 时间片，避免连续推理挤压视频硬解与合成帧导致掉帧
-    await new Promise((r) => self.setTimeout(r, 50));
+    if (yieldMs > 0) {
+      await new Promise((r) => self.setTimeout(r, yieldMs));
+    }
   }
 
-  const asrMs = Math.round(performance.now() - tAsr0);
-  touchAsrIdleTimer();
+    const asrMs = Math.round(performance.now() - tAsr0);
 
-  return {
-    lines: allLines,
-    audioFetchMs,
-    decodeMs,
-    asrMs,
-    chunkCount: chunks.length,
-  };
+    return {
+      lines: allLines,
+      audioFetchMs,
+      decodeMs,
+      asrMs,
+      chunkCount: chunks.length,
+    };
+  } finally {
+    if (asrSession) {
+      touchAsrIdleTimer(idleMs);
+    }
+  }
 }
 
 export function transcribeFromAudioUrl(
-  audioUrls: string | string[]
+  audioUrls: string | string[],
+  runtimeOptions?: InferRuntimeOptions
 ): Promise<AsrTranscribeResult> {
   const list = Array.isArray(audioUrls) ? audioUrls : [audioUrls];
   const task = asrQueue.then(
-    () => transcribeFromAudioUrlInternal(list),
-    () => transcribeFromAudioUrlInternal(list)
+    () => transcribeFromAudioUrlInternal(list, runtimeOptions),
+    () => transcribeFromAudioUrlInternal(list, runtimeOptions)
   );
   asrQueue = task.catch(() => {});
   return task;

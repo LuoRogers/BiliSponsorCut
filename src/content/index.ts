@@ -1,15 +1,21 @@
-import { PRESETS, SETTINGS_STORAGE_KEY } from "../shared/constants";
+import { SETTINGS_STORAGE_KEY } from "../shared/constants";
 import { mergeProbsToSegments } from "../shared/protocol";
-import { bumpStats, getSettings } from "../shared/storage";
+import {
+  bumpStats,
+  getActivePostProcessConfig,
+  getSettings,
+} from "../shared/storage";
 import type {
   ContentMessage,
   DetectOutput,
   ExtensionSettings,
+  InferRuntimeOptions,
   InferTimings,
   OffscreenResponse,
   PagePhase,
   PageReport,
   SponsorSegment,
+  SubtitleLine,
   TimeProb,
 } from "../shared/types";
 import {
@@ -20,6 +26,31 @@ import {
 } from "./bili";
 
 const LOG = (...args: unknown[]) => console.log("[BSB-AI-WebGPU]", ...args);
+const JP_KANA_RE = /[\u3040-\u309F\u30A0-\u30FF]/g;
+
+function isJapaneseHeavy(lines: SubtitleLine[], ratioThreshold: number): boolean {
+  let total = 0;
+  let kana = 0;
+  for (const ln of lines) {
+    const t = ln.text || "";
+    total += t.length;
+    const m = t.match(JP_KANA_RE);
+    if (m) kana += m.length;
+  }
+  return total > 0 && kana / total >= ratioThreshold;
+}
+
+function toRuntimeOptions(cfg: ExtensionSettings): InferRuntimeOptions {
+  return {
+    asrLanguage: cfg.asrLanguage,
+    asrChunkSec: cfg.asrChunkSec,
+    asrYieldMs: cfg.asrYieldMs,
+    asrWithItn: cfg.asrWithItn,
+    mmbertYieldMs: cfg.mmbertYieldMs,
+    idleUnloadMmbertSec: cfg.idleUnloadMmbertSec,
+    idleUnloadAsrSec: cfg.idleUnloadAsrSec,
+  };
+}
 
 interface ContentState {
   currentUrlKey: string;
@@ -227,8 +258,8 @@ function recomputeSegmentsFromMemory(): void {
     clearBar();
     return;
   }
-  const preset = PRESETS[cfg.preset] ?? PRESETS.balanced;
-  state.segments = mergeProbsToSegments(state.timesProbs, preset);
+  const pp = getActivePostProcessConfig(cfg);
+  state.segments = mergeProbsToSegments(state.timesProbs, pp);
   state.updatedAt = Date.now();
   renderBar();
 }
@@ -252,12 +283,13 @@ function onTimeUpdate(): void {
     if (cfg.autoSkip) {
       state.skippedKeys.add(segKey);
       const backTo = t;
-      const saved = Math.max(0, ed - t);
-      safeSeek(video, ed);
+      const target = Math.max(st + 0.5, ed + cfg.skipEndOffsetSec);
+      const saved = Math.max(0, target - t);
+      safeSeek(video, target);
       void bumpStats({ totalSkips: 1, totalSavedSeconds: saved });
-      LOG(`自动跳过段 #${i + 1}/${state.segments.length}: ${fmtTime(st)} → ${fmtTime(ed)}`);
+      LOG(`自动跳过段 #${i + 1}/${state.segments.length}: ${fmtTime(st)} → ${fmtTime(target)}`);
       showToast(
-        `已跳过商单 ${fmtTime(st)} → ${fmtTime(ed)} (${(seg.confidence * 100).toFixed(0)}%)`,
+        `已跳过商单 ${fmtTime(st)} → ${fmtTime(target)} (${(seg.confidence * 100).toFixed(0)}%)`,
         [
           {
             label: "撤销跳回",
@@ -268,7 +300,7 @@ function onTimeUpdate(): void {
             },
           },
         ],
-        4000
+        cfg.toastDurationMs
       );
       return;
     }
@@ -392,8 +424,19 @@ async function processCurrentVideo(forceRefresh = false): Promise<void> {
     state.lineCount = sub.lines.length;
 
     let resp: OffscreenResponse<DetectOutput> | undefined;
+    const runtimeOptions = toRuntimeOptions(cfg);
 
-    if (sub.lines.length < 5) {
+    if (
+      cfg.jpFilterEnabled &&
+      sub.lines.length >= cfg.minSubtitleLines &&
+      isJapaneseHeavy(sub.lines, cfg.jpKanaRatioThreshold)
+    ) {
+      LOG(`跳过日文假名占比过高字幕: ${videoKey}`);
+      setPhase("no_subtitle");
+      return;
+    }
+
+    if (sub.lines.length < cfg.minSubtitleLines) {
       if (!cfg.asrFallback) {
         LOG(`跳过无字幕/过短字幕 (${sub.lines.length} 行): ${videoKey}`);
         state.timings = {
@@ -433,6 +476,7 @@ async function processCurrentVideo(forceRefresh = false): Promise<void> {
           audioUrl: audioUrls[0],
           audioUrls,
           forceRefresh,
+          runtimeOptions,
         },
       })) as OffscreenResponse<DetectOutput> | undefined;
     } else {
@@ -450,6 +494,7 @@ async function processCurrentVideo(forceRefresh = false): Promise<void> {
           subtitleLang: sub.lang,
           lines: sub.lines,
           forceRefresh,
+          runtimeOptions,
         },
       })) as OffscreenResponse<DetectOutput> | undefined;
     }

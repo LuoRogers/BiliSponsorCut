@@ -299,7 +299,10 @@ async function handleDetectFromAudio(
     payload.audioUrls && payload.audioUrls.length > 0
       ? payload.audioUrls
       : [payload.audioUrl];
-  const asrRes = await transcribeFromAudioUrl(candidateUrls);
+  const asrRes = await transcribeFromAudioUrl(
+    candidateUrls,
+    payload.runtimeOptions
+  );
   if (asrRes.lines.length === 0) {
     throw new Error("ASR 转写未产出有效字幕文本");
   }
@@ -312,6 +315,7 @@ async function handleDetectFromAudio(
     subtitleLang: "asr-zh",
     lines: asrRes.lines,
     forceRefresh: true,
+    runtimeOptions: payload.runtimeOptions,
   });
 
   return {

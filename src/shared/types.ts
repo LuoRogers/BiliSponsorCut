@@ -36,6 +36,26 @@ export interface ExtensionSettings {
   modelBaseUrl: string;
   asrBaseUrl: string;
   packUrl: string;
+  // 检测与跳过细节
+  skipEndOffsetSec: number; // -3..2，负数提前收尾
+  toastDurationMs: number; // 1500..10000
+  minSubtitleLines: number; // 1..30
+  jpFilterEnabled: boolean;
+  jpKanaRatioThreshold: number; // 0.05..0.5
+  // 自定义后处理（覆盖三档预设）
+  customPostProcessEnabled: boolean;
+  customThreshold: number; // 0.3..0.99
+  customMergeGap: number; // 0..30
+  customMinDur: number; // 0..60
+  // ASR 参数
+  asrLanguage: 0 | 3; // 3=zh, 0=auto
+  asrChunkSec: number; // 8..30
+  asrYieldMs: number; // 0..200
+  asrWithItn: boolean;
+  // 性能与内存
+  mmbertYieldMs: number; // 0..100
+  idleUnloadMmbertSec: number; // 10..600
+  idleUnloadAsrSec: number; // 10..600
 }
 
 export interface WebGpuSupportInfo {
@@ -84,6 +104,7 @@ export interface DetectInput {
   subtitleLang: string;
   lines: SubtitleLine[];
   forceRefresh?: boolean;
+  runtimeOptions?: InferRuntimeOptions;
 }
 
 export interface DetectFromAudioInput {
@@ -94,6 +115,17 @@ export interface DetectFromAudioInput {
   audioUrl: string;
   audioUrls?: string[];
   forceRefresh?: boolean;
+  runtimeOptions?: InferRuntimeOptions;
+}
+
+export interface InferRuntimeOptions {
+  asrLanguage?: 0 | 3;
+  asrChunkSec?: number;
+  asrYieldMs?: number;
+  asrWithItn?: boolean;
+  mmbertYieldMs?: number;
+  idleUnloadMmbertSec?: number;
+  idleUnloadAsrSec?: number;
 }
 
 export interface InferTimings {
