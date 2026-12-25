@@ -1,0 +1,71 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build & Publish Release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+
+      - name: Resolve version
+        id: meta
+        run: |
+          PKG_VERSION=$(node -p "require('./package.json').version")
+          if [ "${{ github.event_name }}" = "push" ]; then
+            TAG="${GITHUB_REF_NAME}"
+            node scripts/check-version.mjs "${TAG}"
+          else
+            TAG="v${PKG_VERSION}"
+            node scripts/check-version.mjs
+          fi
+          echo "version=${PKG_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "asset=BiliSponsorCut-${TAG}.zip" >> "$GITHUB_OUTPUT"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Build extension
+        run: npm run build
+
+      - name: Package zip and checksum
+        run: |
+          ASSET="${{ steps.meta.outputs.asset }}"
+          (cd dist && zip -r -q "../${ASSET}" .)
+          sha256sum "${ASSET}" > "${ASSET}.sha256"
+          ls -lh "${ASSET}" "${ASSET}.sha256"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: BiliSponsorCut ${{ steps.meta.outputs.tag }}
+          generate_release_notes: true
+          files: |
+            ${{ steps.meta.outputs.asset }}
+            ${{ steps.meta.outputs.asset }}.sha256
+          body: |
+            ### 安装说明（免构建）
+            1. 下载下方 `${{ steps.meta.outputs.asset }}` 并解压到一个固定文件夹（之后不要删除该文件夹）。
+            2. 打开 `chrome://extensions`（Edge 打开 `edge://extensions`），开启右上角 **开发者模式**。
+            3. 点击 **加载已解压的扩展程序**，选择刚才解压出来的文件夹。
+            4. 打开扩展图标 → 展开 **「高级」** → 在「主模型目录 URL」点击 **「下载」**（约 157 MiB，详细说明见 [README](https://github.com/LuoRogers/BiliSponsorCut#使用方法完整步骤)）。

@@ -9,7 +9,9 @@
     "build:content": "vite build --config vite.content.config.ts",
     "build": "npm run build:app && npm run build:content",
     "typecheck": "tsc --noEmit",
-    "verify:tokenizer": "node scripts/verify_tokenizer.mjs"
+    "verify:tokenizer": "node scripts/verify_tokenizer.mjs",
+    "version:check": "node scripts/check-version.mjs",
+    "version:bump": "node scripts/bump-version.mjs"
   },
   "dependencies": {
     "@huggingface/transformers": "^3.5.0",

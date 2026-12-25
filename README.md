@@ -11,6 +11,8 @@
 ![WebGPU](https://img.shields.io/badge/Inference-WebGPU%20FP16-22C55E)
 ![Local Inference](https://img.shields.io/badge/Inference-Local--Only-38BDF8)
 ![License](https://img.shields.io/badge/Code%20License-MITNC--1.0-A78BFA)
+[![CI](https://github.com/LuoRogers/BiliSponsorCut/actions/workflows/ci.yml/badge.svg)](https://github.com/LuoRogers/BiliSponsorCut/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/LuoRogers/BiliSponsorCut)](https://github.com/LuoRogers/BiliSponsorCut/releases)
 
 </div>
 
@@ -106,7 +108,17 @@ flowchart LR
 - **浏览器**：较新版本的 **Chrome** 或 **Edge**（需支持 WebGPU 与 `shader-f16` 特性；安装后打开扩展图标，右上角徽章显示正常即代表可用）。
 - **构建环境**（如自行从源码构建）：Node.js `>= 20`。
 
-### 1. 构建并安装扩展
+### 1. 安装扩展（两种方式任选其一）
+
+#### 方式 A：直接下载现成安装包（推荐，免构建）
+1. 前往 [GitHub Releases](https://github.com/LuoRogers/BiliSponsorCut/releases) 下载最新版本的 **`BiliSponsorCut-vX.Y.Z.zip`**。
+2. 将 zip **解压到一个固定文件夹**（之后不要删除该文件夹）。
+3. 在浏览器地址栏打开 `chrome://extensions`（Edge 打开 `edge://extensions`）。
+4. 打开右上角的 **开发者模式** 开关。
+5. 点击左上角 **加载已解压的扩展程序**，选择刚才解压出来的文件夹。
+6. 建议点一下浏览器右上角的拼图图标，把 **BiliSponsorCut** 固定到工具栏，方便随时打开查看状态。
+
+#### 方式 B：从源码自行构建（需 Node.js `>= 20`）
 
 ```bash
 git clone https://github.com/LuoRogers/BiliSponsorCut.git
@@ -116,18 +128,12 @@ npm run typecheck
 npm run build
 ```
 
-构建完成后，产物位于 `dist/`（仓库根目录下对应 `extension/dist/`）。
+构建完成后，产物位于 `dist/`，再按上面步骤 3~6 加载 `dist` 文件夹即可。
 
 > 可选：运行 JS 与 Python `tokenizers` 的逐位对拍脚本（需本机安装 Python 及 `tokenizers >= 0.21`）：
 > ```bash
 > npm run verify:tokenizer
 > ```
-
-安装到浏览器：
-1. 在浏览器地址栏打开 `chrome://extensions`（Edge 打开 `edge://extensions`）。
-2. 打开右上角的 **开发者模式** 开关。
-3. 点击左上角 **加载已解压的扩展程序**，选择刚才生成的 `dist` 文件夹。
-4. 建议点一下浏览器右上角的拼图图标，把 **BiliSponsorCut** 固定到工具栏，方便随时打开查看状态。
 
 ### 2. 下载并导入模型（只需做一次）
 
@@ -308,6 +314,23 @@ extension/
 
 ### 开发与代码辅助
 - **Google Gemini** & **Antigravity** —— 数据管线、蒸馏/词表裁剪脚本、浏览器扩展开发与工程文档整理
+
+---
+
+## 版本管理与 CI/CD
+
+本项目采用 [SemVer](https://semver.org/lang/zh-CN/) 版本规范（变更记录见 [`CHANGELOG.md`](./CHANGELOG.md)）：
+
+- **CI（`.github/workflows/ci.yml`）**：每次推送到 `main` 或发起 PR 时自动执行 `version:check`、`typecheck` 与 `build`。
+- **Release（`.github/workflows/release.yml`）**：推送 `vX.Y.Z` 标签后自动校验版本号一致性、打包 `BiliSponsorCut-vX.Y.Z.zip` 与 `.sha256` 校验文件并发布 GitHub Release。
+- **本地发版流程**：
+  ```bash
+  npm run version:bump -- patch   # 也支持 minor / major / 指定版本号如 0.2.0
+  # 更新 CHANGELOG.md 后提交并打标签：
+  git add package.json package-lock.json public/manifest.json CHANGELOG.md
+  git commit -m "chore(release): vX.Y.Z"
+  git tag vX.Y.Z && git push origin main --tags
+  ```
 
 ---
 
