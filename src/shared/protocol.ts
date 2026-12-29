@@ -201,9 +201,10 @@ export function aggregateWindowProbs(
  */
 export function mergeProbsToSegments(
   timesProbs: TimeProb[],
-  preset: Pick<PresetConfig, "threshold" | "mergeGap" | "minDur">
+  preset: Pick<PresetConfig, "threshold" | "highThreshold" | "mergeGap" | "minDur">
 ): SponsorSegment[] {
   const { threshold, mergeGap, minDur } = preset;
+  const highThreshold = preset.highThreshold ?? threshold;
   const raw: Array<{ start: number; end: number; probs: number[] }> = [];
   let cur: { start: number; end: number; probs: number[] } | null = null;
 
@@ -232,6 +233,7 @@ export function mergeProbsToSegments(
     if (item.end - item.start < minDur) continue;
     const sum = item.probs.reduce((a, b) => a + b, 0);
     const maxProb = item.probs.reduce((a, b) => (b > a ? b : a), 0);
+    if (maxProb < highThreshold) continue;
     segments.push({
       segment: [
         Math.round(item.start * 1000) / 1000,

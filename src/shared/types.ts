@@ -5,6 +5,7 @@ export interface PresetConfig {
   label: string;
   desc: string;
   threshold: number;
+  highThreshold?: number;
   mergeGap: number;
   minDur: number;
 }

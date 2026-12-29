@@ -1,6 +1,6 @@
 {
   "name": "bilisponsorcut",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "BiliSponsorCut: local-first WebGPU sponsor-segment detector for Bilibili (MV3 Extension)",
