@@ -6,6 +6,8 @@ import {
   MODEL_FILENAME,
   MODEL_VERSION,
   PRESETS,
+  TINYASR_MODEL_FILENAME,
+  TINYASR_VAD_FILENAME,
   TOKENIZER_FILENAME,
 } from "../shared/constants";
 import { mergeProbsToSegments } from "../shared/protocol";
@@ -24,6 +26,12 @@ import {
   transcribeFromAudioUrl,
 } from "./asr/engine";
 import {
+  isTinyAsrLoaded,
+  releaseTinyAsr,
+  setOnTinyAsrIdleReleaseCallback,
+  transcribeWithTinyAsr,
+} from "./asr/tinyasr_engine";
+import {
   detectWebGpuSupport,
   isSessionLoaded,
   releaseSession,
@@ -33,11 +41,14 @@ import {
 import {
   clearOpfsAsrModels,
   clearOpfsModels,
+  clearOpfsTinyAsrModels,
   downloadAndImportPack,
   downloadAsrFileToOpfs,
   downloadFileToOpfs,
+  downloadTinyAsrFileToOpfs,
   getAsrStorageInfo,
   getStorageInfo,
+  getTinyAsrStorageInfo,
 } from "./opfs";
 
 let downloading = false;
@@ -46,17 +57,20 @@ let downloadLabel = "";
 let lastError: string | null = null;
 
 async function buildStatus(): Promise<EngineStatus> {
-  const [webgpu, storage, asrStorage] = await Promise.all([
+  const [webgpu, storage, asrStorage, tinyAsrStorage] = await Promise.all([
     detectWebGpuSupport(),
     getStorageInfo(),
     getAsrStorageInfo(),
+    getTinyAsrStorageInfo(),
   ]);
   return {
     webgpu,
     storage,
     asrStorage,
+    tinyAsrStorage,
     sessionLoaded: isSessionLoaded(),
     asrSessionLoaded: isAsrSessionLoaded(),
+    tinyAsrLoaded: isTinyAsrLoaded(),
     downloading,
     downloadProgress,
     downloadLabel,
@@ -74,6 +88,7 @@ async function emitStatusUpdate(): Promise<EngineStatus> {
 
 setOnIdleReleaseCallback(() => void emitStatusUpdate());
 setOnAsrIdleReleaseCallback(() => void emitStatusUpdate());
+setOnTinyAsrIdleReleaseCallback(() => void emitStatusUpdate());
 
 async function handleDownloadModels(baseUrl: string): Promise<EngineStatus> {
   if (downloading) {
@@ -192,6 +207,66 @@ async function handleDownloadPack(url: string): Promise<EngineStatus> {
   return buildStatus();
 }
 
+async function handleDownloadTinyAsrModels(baseUrl: string): Promise<EngineStatus> {
+  if (downloading) {
+    throw new Error("正在下载中，请稍候");
+  }
+  const cleanBase = baseUrl.trim().replace(/\/+$/, "");
+  if (!cleanBase) {
+    throw new Error("请先填写 tinyasr 模型目录 URL");
+  }
+
+  downloading = true;
+  downloadProgress = 0;
+  downloadLabel = "准备下载 tinyasr 模型...";
+  lastError = null;
+  await emitStatusUpdate();
+
+  try {
+    await releaseTinyAsr();
+
+    downloadLabel = "下载 silero_vad.onnx.gz...";
+    await emitStatusUpdate();
+    await downloadTinyAsrFileToOpfs(
+      `${cleanBase}/${TINYASR_VAD_FILENAME}`,
+      TINYASR_VAD_FILENAME
+    );
+
+    downloadProgress = 5;
+    downloadLabel = "下载 zh.tzf.gz...";
+    await emitStatusUpdate();
+
+    let lastPush = 0;
+    await downloadTinyAsrFileToOpfs(
+      `${cleanBase}/${TINYASR_MODEL_FILENAME}`,
+      TINYASR_MODEL_FILENAME,
+      (loaded, total) => {
+        if (total > 0) {
+          const pct = 5 + Math.round((loaded / total) * 95);
+          downloadProgress = Math.min(99, pct);
+          downloadLabel = `下载 tinyasr ${(loaded / 1024 / 1024).toFixed(1)} / ${(total / 1024 / 1024).toFixed(1)} MiB`;
+          const now = Date.now();
+          if (now - lastPush > 250) {
+            lastPush = now;
+            void emitStatusUpdate();
+          }
+        }
+      }
+    );
+
+    downloadProgress = 100;
+    downloadLabel = "tinyasr 下载完成";
+  } catch (err) {
+    lastError = err instanceof Error ? err.message : String(err);
+    throw err;
+  } finally {
+    downloading = false;
+    await emitStatusUpdate();
+  }
+
+  return buildStatus();
+}
+
 async function handleDownloadAsrModels(baseUrl: string): Promise<EngineStatus> {
   if (downloading) {
     throw new Error("正在下载中，请稍候");
@@ -299,27 +374,81 @@ async function handleDetectFromAudio(
     payload.audioUrls && payload.audioUrls.length > 0
       ? payload.audioUrls
       : [payload.audioUrl];
-  const asrRes = await transcribeFromAudioUrl(
-    candidateUrls,
-    payload.runtimeOptions
-  );
+
+  const [webgpu, svInfo, tinyInfo] = await Promise.all([
+    detectWebGpuSupport(),
+    getAsrStorageInfo(),
+    getTinyAsrStorageInfo(),
+  ]);
+  const svReady = svInfo.modelReady && svInfo.tokensReady && svInfo.cmvnReady;
+  const tinyReady = tinyInfo.modelReady && tinyInfo.vadReady;
+  const mode = payload.runtimeOptions?.asrEngine ?? "auto";
+
+  let useTiny = false;
+  if (mode === "tinyasr") {
+    useTiny = true;
+  } else if (mode === "sensevoice") {
+    useTiny = false;
+  } else {
+    // auto：优先 WebGPU SenseVoiceSmall，否则自动兜底 tinyasr
+    if (webgpu.supported && svReady) {
+      useTiny = false;
+    } else if (tinyReady) {
+      useTiny = true;
+    } else if (!webgpu.supported) {
+      throw new Error("WebGPU 不可用且 tinyasr 模型未就绪");
+    }
+  }
+
+  let lastProgPush = 0;
+  const emitProgress = (pct: number, label: string, force = false) => {
+    const now = Date.now();
+    if (!force && now - lastProgPush < 120) return;
+    lastProgPush = now;
+    chrome.runtime
+      .sendMessage({
+        type: "DETECT_PROGRESS",
+        bvid: payload.bvid,
+        cid: payload.cid,
+        pct,
+        label,
+      } satisfies RuntimeMessage)
+      .catch(() => {});
+  };
+
+  const asrRes = useTiny
+    ? await transcribeWithTinyAsr(
+        candidateUrls,
+        payload.runtimeOptions,
+        (pct, label) => emitProgress(pct, label)
+      )
+    : await transcribeFromAudioUrl(
+        candidateUrls,
+        payload.runtimeOptions,
+        (pct, label) => emitProgress(pct, label)
+      );
+
   if (asrRes.lines.length === 0) {
     throw new Error("ASR 转写未产出有效字幕文本");
   }
 
+  emitProgress(92, "商单检测推理中...", true);
+  const subLang = useTiny ? "asr-tiny" : "asr-sv";
   const out = await handleDetect({
     bvid: payload.bvid,
     cid: payload.cid,
     title: payload.title,
     duration: payload.duration,
-    subtitleLang: "asr-zh",
+    subtitleLang: subLang,
     lines: asrRes.lines,
     forceRefresh: true,
     runtimeOptions: payload.runtimeOptions,
   });
 
+  emitProgress(100, "完成", true);
   return {
     ...out,
+    subtitleLang: subLang,
     timings: {
       ...out.timings,
       asrMs: asrRes.asrMs,
@@ -423,6 +552,12 @@ chrome.runtime.onMessage.addListener(
             return;
           }
 
+          case "DOWNLOAD_TINYASR_MODELS": {
+            const status = await handleDownloadTinyAsrModels(msg.baseUrl);
+            sendResponse({ ok: true, data: status });
+            return;
+          }
+
           case "DOWNLOAD_PACK": {
             const status = await handleDownloadPack(msg.url);
             sendResponse({ ok: true, data: status });
@@ -430,7 +565,7 @@ chrome.runtime.onMessage.addListener(
           }
 
           case "MODEL_UPDATED": {
-            await Promise.all([releaseSession(), releaseAsrSession()]);
+            await Promise.all([releaseSession(), releaseAsrSession(), releaseTinyAsr()]);
             lastError = null;
             const status = await emitStatusUpdate();
             sendResponse({ ok: true, data: status });
@@ -455,8 +590,17 @@ chrome.runtime.onMessage.addListener(
             return;
           }
 
+          case "CLEAR_TINYASR_MODELS": {
+            await releaseTinyAsr();
+            await clearOpfsTinyAsrModels();
+            lastError = null;
+            const status = await emitStatusUpdate();
+            sendResponse({ ok: true, data: status });
+            return;
+          }
+
           case "RELEASE_MEMORY": {
-            await Promise.all([releaseSession(), releaseAsrSession()]);
+            await Promise.all([releaseSession(), releaseAsrSession(), releaseTinyAsr()]);
             lastError = null;
             const status = await emitStatusUpdate();
             sendResponse({ ok: true, data: status });

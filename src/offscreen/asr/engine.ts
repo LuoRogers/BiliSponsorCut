@@ -225,7 +225,8 @@ async function fetchAudioWithFallback(audioUrls: string[]): Promise<ArrayBuffer>
 
 async function transcribeFromAudioUrlInternal(
   audioUrls: string[],
-  runtimeOptions?: InferRuntimeOptions
+  runtimeOptions?: InferRuntimeOptions,
+  onProgress?: (pct: number, label: string) => void
 ): Promise<AsrTranscribeResult> {
   clearAsrIdleTimer();
   const idleMs =
@@ -233,14 +234,17 @@ async function transcribeFromAudioUrlInternal(
       ? runtimeOptions.idleUnloadAsrSec * 1000
       : IDLE_UNLOAD_ASR_MS;
   try {
+    onProgress?.(12, "拉取音频流...");
     const tFetch0 = performance.now();
     const audioBuf = await fetchAudioWithFallback(audioUrls);
     const audioFetchMs = Math.round(performance.now() - tFetch0);
 
+    onProgress?.(16, "解码音频...");
     const tDec0 = performance.now();
     const pcm = await decodeAudioToPcm16k(audioBuf);
     const decodeMs = Math.round(performance.now() - tDec0);
 
+    onProgress?.(20, "加载 SenseVoice...");
     const tAsr0 = performance.now();
     await ensureAsrLoaded();
     const activeSession = asrSession;
@@ -255,57 +259,61 @@ async function transcribeFromAudioUrlInternal(
     const tnId = runtimeOptions?.asrWithItn === false ? 15 : 14;
     const yieldMs = runtimeOptions?.asrYieldMs ?? 50;
 
-  const chunks = splitPcmIntoChunks(pcm, chunkSec, 16000);
-  const allLines: SubtitleLine[] = [];
+    const chunks = splitPcmIntoChunks(pcm, chunkSec, 16000);
+    const allLines: SubtitleLine[] = [];
 
-  for (const ck of chunks) {
-    const feat = extractSenseVoiceFeatures(ck.data, cmvn);
-    if (feat.lfrFrames <= 0) continue;
+    for (let ci = 0; ci < chunks.length; ci++) {
+      const ck = chunks[ci];
+      const feat = extractSenseVoiceFeatures(ck.data, cmvn);
+      if (feat.lfrFrames <= 0) continue;
 
-    const xTensor = new ort.Tensor("float32", feat.data, [
-      1,
-      feat.lfrFrames,
-      feat.featDim,
-    ]);
-    const lenTensor = new ort.Tensor(
-      "int32",
-      Int32Array.from([feat.lfrFrames]),
-      [1]
-    );
-    const langTensor = new ort.Tensor("int32", Int32Array.from([langId]), [1]);
-    const tnTensor = new ort.Tensor("int32", Int32Array.from([tnId]), [1]);
+      const xTensor = new ort.Tensor("float32", feat.data, [
+        1,
+        feat.lfrFrames,
+        feat.featDim,
+      ]);
+      const lenTensor = new ort.Tensor(
+        "int32",
+        Int32Array.from([feat.lfrFrames]),
+        [1]
+      );
+      const langTensor = new ort.Tensor("int32", Int32Array.from([langId]), [1]);
+      const tnTensor = new ort.Tensor("int32", Int32Array.from([tnId]), [1]);
 
-    const outputs = await activeSession.run({
-      x: xTensor,
-      x_length: lenTensor,
-      language: langTensor,
-      text_norm: tnTensor,
-    });
-    const logitsTensor = outputs.logits;
-    const [, outFrames, vocabSize] = logitsTensor.dims as number[];
-    const decoded = ctcGreedyDecode(
-      logitsTensor.data as Float32Array,
-      outFrames,
-      vocabSize,
-      tokens,
-      ck.startSec,
-      0.06
-    );
-    const ckLines = stampsToSubtitleLines(decoded.stamps, ck.endSec);
-    for (const ln of ckLines) {
-      allLines.push(ln);
+      const outputs = await activeSession.run({
+        x: xTensor,
+        x_length: lenTensor,
+        language: langTensor,
+        text_norm: tnTensor,
+      });
+      const logitsTensor = outputs.logits;
+      const [, outFrames, vocabSize] = logitsTensor.dims as number[];
+      const decoded = ctcGreedyDecode(
+        logitsTensor.data as Float32Array,
+        outFrames,
+        vocabSize,
+        tokens,
+        ck.startSec,
+        0.06
+      );
+      const ckLines = stampsToSubtitleLines(decoded.stamps, ck.endSec);
+      for (const ln of ckLines) {
+        allLines.push(ln);
+      }
+
+      xTensor.dispose();
+      lenTensor.dispose();
+      langTensor.dispose();
+      tnTensor.dispose();
+      logitsTensor.dispose();
+
+      const pct = 20 + Math.round(((ci + 1) / Math.max(1, chunks.length)) * 68);
+      onProgress?.(pct, `SenseVoice ${ci + 1}/${chunks.length}`);
+
+      if (yieldMs > 0) {
+        await new Promise((r) => self.setTimeout(r, yieldMs));
+      }
     }
-
-    xTensor.dispose();
-    lenTensor.dispose();
-    langTensor.dispose();
-    tnTensor.dispose();
-    logitsTensor.dispose();
-
-    if (yieldMs > 0) {
-      await new Promise((r) => self.setTimeout(r, yieldMs));
-    }
-  }
 
     const asrMs = Math.round(performance.now() - tAsr0);
 
@@ -325,12 +333,13 @@ async function transcribeFromAudioUrlInternal(
 
 export function transcribeFromAudioUrl(
   audioUrls: string | string[],
-  runtimeOptions?: InferRuntimeOptions
+  runtimeOptions?: InferRuntimeOptions,
+  onProgress?: (pct: number, label: string) => void
 ): Promise<AsrTranscribeResult> {
   const list = Array.isArray(audioUrls) ? audioUrls : [audioUrls];
   const task = asrQueue.then(
-    () => transcribeFromAudioUrlInternal(list, runtimeOptions),
-    () => transcribeFromAudioUrlInternal(list, runtimeOptions)
+    () => transcribeFromAudioUrlInternal(list, runtimeOptions, onProgress),
+    () => transcribeFromAudioUrlInternal(list, runtimeOptions, onProgress)
   );
   asrQueue = task.catch(() => {});
   return task;

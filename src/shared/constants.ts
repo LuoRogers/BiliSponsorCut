@@ -11,6 +11,10 @@ export const ASR_TOKENS_FILENAME = "tokens.txt";
 export const ASR_CMVN_FILENAME = "cmvn.json";
 export const ASR_OPFS_DIR_NAME = "bsb-asr-sensevoice-fp16";
 
+export const TINYASR_MODEL_FILENAME = "zh.tzf.gz";
+export const TINYASR_VAD_FILENAME = "silero_vad.onnx.gz";
+export const TINYASR_OPFS_DIR_NAME = "bsb-asr-tinyasr-zh";
+
 // 闲时自动卸载模型释放内存/显存（毫秒）
 export const IDLE_UNLOAD_MMBERT_MS = 120_000; // 2 分钟
 export const IDLE_UNLOAD_ASR_MS = 60_000; // 1 分钟
@@ -77,9 +81,11 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
   autoSkip: true,
   showBar: true,
   asrFallback: true,
+  asrEngine: "auto",
   preset: "balanced",
   modelBaseUrl: DEFAULT_MODEL_BASE_URL,
   asrBaseUrl: "",
+  tinyasrBaseUrl: "",
   packUrl: "",
   skipEndOffsetSec: 0,
   toastDurationMs: 4000,

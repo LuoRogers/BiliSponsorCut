@@ -47,6 +47,10 @@ export async function getSettings(): Promise<ExtensionSettings> {
       typeof raw?.asrFallback === "boolean"
         ? raw.asrFallback
         : DEFAULT_SETTINGS.asrFallback,
+    asrEngine:
+      raw?.asrEngine === "sensevoice" || raw?.asrEngine === "tinyasr" || raw?.asrEngine === "auto"
+        ? raw.asrEngine
+        : DEFAULT_SETTINGS.asrEngine,
     preset:
       raw?.preset === "balanced" || raw?.preset === "steady" || raw?.preset === "strict"
         ? raw.preset
@@ -59,6 +63,10 @@ export async function getSettings(): Promise<ExtensionSettings> {
       typeof raw?.asrBaseUrl === "string"
         ? raw.asrBaseUrl.trim().replace(/\/+$/, "")
         : DEFAULT_SETTINGS.asrBaseUrl,
+    tinyasrBaseUrl:
+      typeof raw?.tinyasrBaseUrl === "string"
+        ? raw.tinyasrBaseUrl.trim().replace(/\/+$/, "")
+        : DEFAULT_SETTINGS.tinyasrBaseUrl,
     packUrl:
       typeof raw?.packUrl === "string"
         ? raw.packUrl.trim()
@@ -143,6 +151,9 @@ export async function saveSettings(
   }
   if (typeof next.asrBaseUrl === "string") {
     next.asrBaseUrl = next.asrBaseUrl.trim().replace(/\/+$/, "");
+  }
+  if (typeof next.tinyasrBaseUrl === "string") {
+    next.tinyasrBaseUrl = next.tinyasrBaseUrl.trim().replace(/\/+$/, "");
   }
   if (typeof next.packUrl === "string") {
     next.packUrl = next.packUrl.trim();

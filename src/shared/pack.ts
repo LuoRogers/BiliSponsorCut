@@ -3,7 +3,9 @@ export type PackFileRole =
   | "sponsor_tokenizer"
   | "asr_model"
   | "asr_tokens"
-  | "asr_cmvn";
+  | "asr_cmvn"
+  | "tinyasr_model"
+  | "tinyasr_vad";
 
 export interface PackFileEntry {
   role: PackFileRole;
@@ -36,6 +38,8 @@ const VALID_ROLES = new Set<PackFileRole>([
   "asr_model",
   "asr_tokens",
   "asr_cmvn",
+  "tinyasr_model",
+  "tinyasr_vad",
 ]);
 
 const SIG_EOCD = 0x06054b50;

@@ -2,8 +2,10 @@ import {
   importPackFromBlob,
   type ManagedAsrFile,
   type ManagedModelFile,
+  type ManagedTinyAsrFile,
   writeAsrFileFromBlob,
   writeOpfsFileFromBlob,
+  writeTinyAsrFileFromBlob,
 } from "../offscreen/opfs";
 import {
   ASR_CMVN_FILENAME,
@@ -12,6 +14,8 @@ import {
   MODEL_FILENAME,
   PRESET_LIST,
   STATS_STORAGE_KEY,
+  TINYASR_MODEL_FILENAME,
+  TINYASR_VAD_FILENAME,
   TOKENIZER_FILENAME,
 } from "../shared/constants";
 import {
@@ -63,6 +67,7 @@ const optGap = $<HTMLInputElement>("opt-gap");
 const valGap = $<HTMLSpanElement>("val-gap");
 const optMinDur = $<HTMLInputElement>("opt-mindur");
 const valMinDur = $<HTMLSpanElement>("val-mindur");
+const optAsrEngine = $<HTMLSelectElement>("opt-asr-engine");
 const optAsrItn = $<HTMLInputElement>("opt-asr-itn");
 const optAsrLang = $<HTMLSelectElement>("opt-asr-lang");
 const optAsrChunk = $<HTMLInputElement>("opt-asr-chunk");
@@ -136,6 +141,7 @@ function applyAdvancedForm(s: ExtensionSettings): void {
   optMinDur.value = String(s.customMinDur);
   valMinDur.textContent = `${s.customMinDur.toFixed(1)}s`;
 
+  optAsrEngine.value = s.asrEngine;
   optAsrItn.checked = s.asrWithItn;
   optAsrLang.value = String(s.asrLanguage);
   optAsrChunk.value = String(s.asrChunkSec);
@@ -170,6 +176,9 @@ const pageEmpty = $<HTMLDivElement>("page-empty");
 const pageBody = $<HTMLDivElement>("page-body");
 const pageTitle = $<HTMLDivElement>("page-title");
 const pageMeta = $<HTMLDivElement>("page-meta");
+const detectProgressWrap = $<HTMLDivElement>("detect-progress-wrap");
+const detectProgressFill = $<HTMLDivElement>("detect-progress-fill");
+const detectProgressLabel = $<HTMLDivElement>("detect-progress-label");
 const segmentList = $<HTMLDivElement>("segment-list");
 const timingGrid = $<HTMLDivElement>("timing-grid");
 const bucketLine = $<HTMLDivElement>("bucket-line");
@@ -203,6 +212,13 @@ const importAsrModelInput = $<HTMLInputElement>("import-asr-model");
 const importAsrTokInput = $<HTMLInputElement>("import-asr-tok");
 const importAsrCmvnInput = $<HTMLInputElement>("import-asr-cmvn");
 const btnClearAsr = $<HTMLButtonElement>("btn-clear-asr");
+const tinyModelStatus = $<HTMLSpanElement>("tiny-model-status");
+const tinyVadStatus = $<HTMLSpanElement>("tiny-vad-status");
+const tinyUrlInput = $<HTMLInputElement>("tiny-url-input");
+const btnDownloadTiny = $<HTMLButtonElement>("btn-download-tiny");
+const importTinyModelInput = $<HTMLInputElement>("import-tiny-model");
+const importTinyVadInput = $<HTMLInputElement>("import-tiny-vad");
+const btnClearTiny = $<HTMLButtonElement>("btn-clear-tiny");
 const progressWrap = $<HTMLDivElement>("progress-wrap");
 const progressFill = $<HTMLDivElement>("progress-fill");
 const progressLabel = $<HTMLDivElement>("progress-label");
@@ -279,8 +295,46 @@ function renderPresets(active: PresetId): void {
   }
 }
 
+let lastReportBvid = "";
+let liveProgressPct = 0;
+let liveProgressLabel = "";
+
+function renderDetectProgress(phase: PageReport["phase"]): void {
+  const running =
+    phase === "loading_meta" ||
+    phase === "loading_subtitle" ||
+    phase === "asr_transcribing" ||
+    phase === "inferring";
+  if (!running) {
+    detectProgressWrap.classList.add("hidden");
+    liveProgressPct = 0;
+    liveProgressLabel = "";
+    return;
+  }
+  detectProgressWrap.classList.remove("hidden");
+  let pct = liveProgressPct;
+  let label = liveProgressLabel;
+  if (phase === "loading_meta" && pct < 5) {
+    pct = 5;
+    label = "拉取视频元数据...";
+  } else if (phase === "loading_subtitle" && pct < 10) {
+    pct = 10;
+    label = "拉取字幕...";
+  } else if (phase === "asr_transcribing" && pct < 12) {
+    pct = 12;
+    label = "准备 ASR 转写...";
+  } else if (phase === "inferring" && pct < 90) {
+    pct = 90;
+    label = "商单检测推理中...";
+  }
+  detectProgressFill.style.width = `${Math.max(0, Math.min(100, pct))}%`;
+  detectProgressLabel.textContent = label || `${pct}%`;
+}
+
 function renderPageReport(report: PageReport | null): void {
   if (!report || !report.bvid) {
+    lastReportBvid = "";
+    detectProgressWrap.classList.add("hidden");
     pagePhaseBadge.className = "badge badge-muted";
     pagePhaseBadge.textContent = "非播放页";
     btnRedetect.classList.add("hidden");
@@ -290,9 +344,11 @@ function renderPageReport(report: PageReport | null): void {
     return;
   }
 
+  lastReportBvid = report.bvid;
   btnRedetect.classList.remove("hidden");
   pageEmpty.classList.add("hidden");
   pageBody.classList.remove("hidden");
+  renderDetectProgress(report.phase);
 
   const phaseMap: Record<PageReport["phase"], { text: string; cls: string }> = {
     idle: { text: "等待中", cls: "badge-muted" },
@@ -454,13 +510,42 @@ function renderStatus(status: EngineStatus): void {
     status.asrStorage.modelSizeBytes +
     status.asrStorage.tokensSizeBytes +
     status.asrStorage.cmvnSizeBytes;
-  asrSummary.textContent = asrReady ? `就绪 (${fmtSize(asrTotal)})` : "未就绪";
-  asrSummary.className = `value ${asrReady ? "ok" : "missing"}`;
+  const tinyReady =
+    status.tinyAsrStorage.modelReady && status.tinyAsrStorage.vadReady;
+  const tinyTotal =
+    status.tinyAsrStorage.modelSizeBytes + status.tinyAsrStorage.vadSizeBytes;
+
+  tinyModelStatus.textContent = status.tinyAsrStorage.modelReady
+    ? fmtSize(status.tinyAsrStorage.modelSizeBytes)
+    : "未就绪";
+  tinyModelStatus.className = `value ${status.tinyAsrStorage.modelReady ? "ok" : "missing"}`;
+
+  tinyVadStatus.textContent = status.tinyAsrStorage.vadReady
+    ? fmtSize(status.tinyAsrStorage.vadSizeBytes)
+    : "未就绪";
+  tinyVadStatus.className = `value ${status.tinyAsrStorage.vadReady ? "ok" : "missing"}`;
+
+  if (asrReady && tinyReady) {
+    asrSummary.textContent = "SV + tiny";
+    asrSummary.className = "value ok";
+  } else if (asrReady) {
+    asrSummary.textContent = `SV (${fmtSize(asrTotal)})`;
+    asrSummary.className = "value ok";
+  } else if (tinyReady) {
+    asrSummary.textContent = `tiny (${fmtSize(tinyTotal)})`;
+    asrSummary.className = "value ok";
+  } else {
+    asrSummary.textContent = "未就绪";
+    asrSummary.className = "value missing";
+  }
 
   memPillMain.className = `mem-pill${status.sessionLoaded ? " loaded" : ""}`;
   memPillMain.title = status.sessionLoaded ? "主模型已驻留内存" : "主模型已卸载";
-  memPillAsr.className = `mem-pill${status.asrSessionLoaded ? " loaded" : ""}`;
-  memPillAsr.title = status.asrSessionLoaded ? "ASR 已驻留内存" : "ASR 已卸载";
+  const anyAsrLoaded = status.asrSessionLoaded || status.tinyAsrLoaded;
+  memPillAsr.className = `mem-pill${anyAsrLoaded ? " loaded" : ""}`;
+  memPillAsr.title = anyAsrLoaded
+    ? `已驻留: ${[status.asrSessionLoaded ? "SenseVoice" : "", status.tinyAsrLoaded ? "tinyasr" : ""].filter(Boolean).join("+")}`
+    : "ASR 已卸载";
 
   if (status.downloading) {
     progressWrap.classList.remove("hidden");
@@ -521,18 +606,21 @@ async function refreshPageReport(): Promise<void> {
 }
 
 async function handleLocalImport(
-  fileName: ManagedModelFile | ManagedAsrFile,
+  fileName: ManagedModelFile | ManagedAsrFile | ManagedTinyAsrFile,
   file: File,
-  isAsr = false
+  kind: "sponsor" | "asr" | "tinyasr" = "sponsor"
 ): Promise<void> {
   showError(null);
   progressWrap.classList.remove("hidden");
   progressFill.style.width = "0%";
   progressLabel.textContent = `正在写入 ${fileName}...`;
+  btnDownloadPack.disabled = true;
   btnDownload.disabled = true;
   btnDownloadAsr.disabled = true;
+  btnDownloadTiny.disabled = true;
   btnClearModels.disabled = true;
   btnClearAsr.disabled = true;
+  btnClearTiny.disabled = true;
 
   try {
     let lastPct = -1;
@@ -544,8 +632,10 @@ async function handleLocalImport(
         progressLabel.textContent = `正在写入 ${fileName} (${pct}%)`;
       }
     };
-    if (isAsr) {
+    if (kind === "asr") {
       await writeAsrFileFromBlob(fileName as ManagedAsrFile, file, onProg);
+    } else if (kind === "tinyasr") {
+      await writeTinyAsrFileFromBlob(fileName as ManagedTinyAsrFile, file, onProg);
     } else {
       await writeOpfsFileFromBlob(fileName as ManagedModelFile, file, onProg);
     }
@@ -555,14 +645,17 @@ async function handleLocalImport(
     } else {
       await refreshStatus();
     }
-    flashFooter(`已导入 ${isAsr ? "ASR " : ""}${fileName}`);
+    flashFooter(`已导入 ${fileName}`);
   } catch (err) {
     showError(err instanceof Error ? err.message : String(err));
     progressWrap.classList.add("hidden");
+    btnDownloadPack.disabled = false;
     btnDownload.disabled = false;
     btnDownloadAsr.disabled = false;
+    btnDownloadTiny.disabled = false;
     btnClearModels.disabled = false;
     btnClearAsr.disabled = false;
+    btnClearTiny.disabled = false;
   }
 }
 
@@ -573,6 +666,7 @@ async function init(): Promise<void> {
   toggleAsr.checked = settings.asrFallback;
   modelUrlInput.value = settings.modelBaseUrl;
   asrUrlInput.value = settings.asrBaseUrl;
+  tinyUrlInput.value = settings.tinyasrBaseUrl;
   packUrlInput.value = settings.packUrl;
   renderPresets(settings.preset);
   renderStats(stats);
@@ -619,6 +713,10 @@ async function init(): Promise<void> {
   optMinDur.oninput = () => { valMinDur.textContent = `${Number(optMinDur.value).toFixed(1)}s`; };
   optMinDur.onchange = () => void patchAndFlash({ customMinDur: Number(optMinDur.value) });
 
+  optAsrEngine.onchange = () =>
+    void patchAndFlash({
+      asrEngine: optAsrEngine.value as "auto" | "sensevoice" | "tinyasr",
+    });
   optAsrItn.onchange = () => void patchAndFlash({ asrWithItn: optAsrItn.checked });
   optAsrLang.onchange = () =>
     void patchAndFlash({ asrLanguage: Number(optAsrLang.value) === 0 ? 0 : 3 });
@@ -783,21 +881,21 @@ async function init(): Promise<void> {
     const file = importAsrModelInput.files?.[0];
     importAsrModelInput.value = "";
     if (!file) return;
-    await handleLocalImport(ASR_MODEL_FILENAME, file, true);
+    await handleLocalImport(ASR_MODEL_FILENAME, file, "asr");
   };
 
   importAsrTokInput.onchange = async () => {
     const file = importAsrTokInput.files?.[0];
     importAsrTokInput.value = "";
     if (!file) return;
-    await handleLocalImport(ASR_TOKENS_FILENAME, file, true);
+    await handleLocalImport(ASR_TOKENS_FILENAME, file, "asr");
   };
 
   importAsrCmvnInput.onchange = async () => {
     const file = importAsrCmvnInput.files?.[0];
     importAsrCmvnInput.value = "";
     if (!file) return;
-    await handleLocalImport(ASR_CMVN_FILENAME, file, true);
+    await handleLocalImport(ASR_CMVN_FILENAME, file, "asr");
   };
 
   btnClearAsr.onclick = async () => {
@@ -807,6 +905,53 @@ async function init(): Promise<void> {
       flashFooter("已清除本地 ASR 模型");
     } else {
       showError(resp?.error || "清除 ASR 模型失败");
+    }
+  };
+
+  tinyUrlInput.onchange = () =>
+    void saveSettings({ tinyasrBaseUrl: tinyUrlInput.value });
+
+  btnDownloadTiny.onclick = async () => {
+    const baseUrl = tinyUrlInput.value.trim().replace(/\/+$/, "");
+    await saveSettings({ tinyasrBaseUrl: baseUrl });
+    if (!baseUrl) {
+      showError("请先输入 tinyasr 目录 URL");
+      return;
+    }
+    showError(null);
+    const resp = await sendBg<EngineStatus>({
+      type: "DOWNLOAD_TINYASR_MODELS",
+      baseUrl,
+    });
+    if (resp?.ok && resp.data) {
+      renderStatus(resp.data);
+      flashFooter("tinyasr 下载完成");
+    } else {
+      showError(resp?.error || "tinyasr 下载失败");
+    }
+  };
+
+  importTinyModelInput.onchange = async () => {
+    const file = importTinyModelInput.files?.[0];
+    importTinyModelInput.value = "";
+    if (!file) return;
+    await handleLocalImport(TINYASR_MODEL_FILENAME, file, "tinyasr");
+  };
+
+  importTinyVadInput.onchange = async () => {
+    const file = importTinyVadInput.files?.[0];
+    importTinyVadInput.value = "";
+    if (!file) return;
+    await handleLocalImport(TINYASR_VAD_FILENAME, file, "tinyasr");
+  };
+
+  btnClearTiny.onclick = async () => {
+    const resp = await sendBg<EngineStatus>({ type: "CLEAR_TINYASR_MODELS" });
+    if (resp?.ok && resp.data) {
+      renderStatus(resp.data);
+      flashFooter("已清除 tinyasr");
+    } else {
+      showError(resp?.error || "清除 tinyasr 失败");
     }
   };
 
@@ -866,6 +1011,14 @@ async function init(): Promise<void> {
   chrome.runtime.onMessage.addListener((msg: RuntimeMessage) => {
     if (msg.type === "STATUS_UPDATE") {
       renderStatus(msg.status);
+    } else if (msg.type === "DETECT_PROGRESS") {
+      if (!lastReportBvid || msg.bvid === lastReportBvid) {
+        liveProgressPct = msg.pct;
+        liveProgressLabel = msg.label;
+        detectProgressWrap.classList.remove("hidden");
+        detectProgressFill.style.width = `${Math.max(0, Math.min(100, msg.pct))}%`;
+        detectProgressLabel.textContent = `${msg.label} (${msg.pct}%)`;
+      }
     }
   });
 

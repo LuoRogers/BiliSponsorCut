@@ -54,7 +54,10 @@ flowchart LR
 
 - **双模型本地 WebGPU FP16 推理**
   - **主检测模型**：`mmbert-small-v5-pruned`（基于 `jhu-clsp/mmBERT-small`，140M 参数双向 ModernBERT 编码器，经双老师软标签蒸馏及 BPE 词表裁剪 `256,000 → 97,522`，原生 `eager` FP16 权重 `152.6 MiB` + 分词器 `4.46 MiB`）。
-  - **可选无字幕 ASR 兜底**：`SenseVoiceSmall` FP16（`448.4 MiB`），纯 TypeScript 实现 Kaldi 80 维 FBank + LFR(7,6) + CMVN + CTC Greedy 解码与帧级时间戳切句，采用约 `15s` 静音切分以控制长序列注意力复杂度。
+- **双引擎无字幕 ASR 兜底**：
+  - **`SenseVoiceSmall` FP16（WebGPU）**：`448.4 MiB`，纯 TypeScript 实现 Kaldi 80 维 FBank + LFR(7,6) + CMVN + CTC 解码，约 `15s` 静音切分，速度极快（~111× 实时）、中文精度高。
+  - **`tinyasr`（WASM 多线程 CPU）**：[`dkaraush/tinyasr`](https://github.com/dkaraush/tinyasr) INT4 Zipformer，仅 **`35.5 MiB`（`zh.tzf.gz`）+ `1.85 MiB`（`silero_vad.onnx.gz`）**，内置 `tinyasr-mt-relaxed.wasm` 线程池（支持 `SharedArrayBuffer` 多线程与单线程自动降级），**零 GPU 争抢、内存极低**；在设置中支持 `自动 (优先 WebGPU)` / `SenseVoice (WebGPU)` / `tinyasr (WASM)` 切换。
+- **实时检测进度条**：Popup「当前视频」卡片在检测进行中实时显示百分比与当前阶段/分块数（如 `tinyasr 42/139` / `SenseVoice 12/35`），完成后自动收起。
 - **GPU 调度与内存管理**
   - ASR 分块间让出 `50 ms`，`mmBERT` 多窗口间让出 `20 ms`，降低与视频硬解的 GPU 队列竞争。
   - `mmBERT` 闲置 **2 分钟**、`SenseVoiceSmall` 闲置 **1 分钟**自动调用 `session.release()`；Popup 提供加载状态展示与手动 **「释放内存」** 按钮。
@@ -66,8 +69,9 @@ flowchart LR
   - 支持多商单段连续跳过、`seeked` 监听与段尾边界保护。
   - 每次切视频均校验 B 站 `view` API 并维护请求序号，避免 SPA 无刷新切页导致 `cid`/字幕错位。
   - 通过 `declarativeNetRequest`（`public/rules.json`）为部分 B 站音频 CDN 节点补齐 `Referer` / `Origin`，减少 `HTTP 403`。
-- **Popup 状态面板**
-  - 展示当前字幕来源（`zh-CN` / `ai-zh` / `asr-zh`）、命中片段列表（点击可跳转预览）、各阶段耗时与分桶调用统计，以及纯本地累计统计（检测视频数、命中片段数、跳过次数、累计跳过时长）。
+- **Popup 状态面板与内嵌设置视图**
+  - 展示当前字幕来源（`zh-CN` / `ai-zh` / `asr-sv` / `asr-tiny`）、实时进度条、命中片段列表（点击可跳转预览）、各阶段耗时与分桶调用统计，以及纯本地累计统计。
+  - 点击右上角「设置」可在 Popup 内原地切换至进阶参数视图（`ASR 引擎`、跳过结束偏移、自定义后处理阈值、GPU 让片与闲置卸载时长等）。
 
 ---
 
@@ -99,6 +103,13 @@ flowchart LR
 | 8m32s B 站视频（35 块） | 独立 WebGPU POC | — | `~1.3 s` | `4.83 s` | — | **仅计 ASR 推理**：RTF ≈ `0.009`（约 111× 实时），未含拉取/解码/让片 |
 | 8m32s B 站视频（35 块） | 扩展内端到端（含 `50ms` 块间让片） | `~0.4 s` | `~2.0 s` | `~9.3 s` | `~0.45 s` | 产出约 160 行带时间戳字幕 |
 | 17m 长视频（68 块） | 扩展内端到端（含 `50ms` 块间让片） | — | — | `~19.6 s` | `~0.8 s` | 实际耗时受音频时长、分块数与 GPU 负载影响 |
+
+### 3. 轻量无字幕 ASR 兜底（`tinyasr`，WASM CPU）
+
+| 测试样本 | 线程模式 | 下载体积 | 解压权重 | ASR 耗时 | `mmBERT` 耗时 | 说明 |
+| --- | :---: | :---: | :---: | :---: | :---: | --- |
+| 11.5m B 站视频（139 块） | 单线程 (`tinyasr-relaxed.wasm`) | `37.4 MiB` | `47.5 MiB` | `78.5 s` | `671 ms` | 产出 230 行字幕，命中 `04:51 → 05:37`（`99.5%`） |
+| 11.5m B 站视频（139 块） | **多线程 (`tinyasr-mt-relaxed.wasm`)** | `37.4 MiB` | `47.5 MiB` | **`20.6 s`** | `701 ms` | 提速 **3.8×**，纯 CPU **0 GPU 占用**，精准命中同段 |
 
 ---
 
@@ -255,14 +266,15 @@ npm run build
 ```text
 extension/
 ├── public/
-│   ├── manifest.json           # MV3 清单（wasm-unsafe-eval + declarativeNetRequest）
-│   └── rules.json              # B 站音频 CDN 防盗链 Referer/Origin 规则
+│   ├── manifest.json           # MV3 清单（wasm-unsafe-eval + declarativeNetRequest + COOP/COEP）
+│   ├── rules.json              # B 站音频 CDN 防盗链 Referer/Origin 规则
+│   └── tinyasr/                # tinyasr 预编译 WASM（MT/ST）与静态 Worker / Helper
 ├── scripts/
 │   └── verify_tokenizer.mjs    # JS / Python 分词器逐位对拍脚本
 ├── src/
 │   ├── shared/                 # 常量、类型、滑窗/拼接协议、storage 与 IndexedDB 缓存
 │   ├── offscreen/              # OPFS 存储、分词器、mmBERT 引擎与消息路由
-│   │   └── asr/                # 纯 TS Kaldi FBank + CTC 解码 + SenseVoiceSmall 引擎
+│   │   └── asr/                # SenseVoiceSmall (WebGPU) + tinyasr (WASM) 双引擎
 │   ├── background/             # MV3 Service Worker 生命周期管理
 │   ├── content/                # B 站 API 封装、进度条高亮、多段跳过与撤销 Toast
 │   └── popup/                  # 仪表盘、模型管理、流式导入与设置
@@ -300,7 +312,8 @@ extension/
 ### 模型基座与开源参考
 - [`jhu-clsp/mmBERT-small`](https://huggingface.co/jhu-clsp/mmBERT-small)（MIT）—— 端侧主检测模型基座
 - [`hfl/chinese-roberta-wwm-ext-large`](https://huggingface.co/hfl/chinese-roberta-wwm-ext-large)（Apache-2.0）—— 双老师蒸馏中的中文教师模型基座
-- [`FunAudioLLM/SenseVoiceSmall`](https://github.com/FunAudioLLM/SenseVoice) —— 可选浏览器端无字幕 ASR 兜底模型
+- [`FunAudioLLM/SenseVoiceSmall`](https://github.com/FunAudioLLM/SenseVoice) —— 可选浏览器端 WebGPU 高精无字幕 ASR 兜底模型
+- [`dkaraush/tinyasr`](https://github.com/dkaraush/tinyasr)（Telegram 开源）—— 可选浏览器端轻量多线程 WASM 无字幕 ASR 兜底引擎与 INT4 Zipformer 中文模型
 - [`wrinkle1146/BSB-Subtitle-Sponsor-Detector`](https://huggingface.co/wrinkle1146/BSB-Subtitle-Sponsor-Detector)（MIT）—— 评测基准对照，以及 ModernBERT 端侧拼接与选择性量化思路参考
 
 ### 推理与工程工具链

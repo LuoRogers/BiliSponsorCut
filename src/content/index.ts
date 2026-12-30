@@ -42,6 +42,7 @@ function isJapaneseHeavy(lines: SubtitleLine[], ratioThreshold: number): boolean
 
 function toRuntimeOptions(cfg: ExtensionSettings): InferRuntimeOptions {
   return {
+    asrEngine: cfg.asrEngine,
     asrLanguage: cfg.asrLanguage,
     asrChunkSec: cfg.asrChunkSec,
     asrYieldMs: cfg.asrYieldMs,
@@ -510,6 +511,9 @@ async function processCurrentVideo(forceRefresh = false): Promise<void> {
 
     if (resp.data.lineCount > 0) {
       state.lineCount = resp.data.lineCount;
+    }
+    if (resp.data.subtitleLang) {
+      state.subtitleLang = resp.data.subtitleLang;
     }
 
     state.cached = resp.data.cached;

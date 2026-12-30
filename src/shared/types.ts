@@ -28,14 +28,18 @@ export interface SponsorSegment {
   source: "ai-webgpu";
 }
 
+export type AsrEngineMode = "auto" | "sensevoice" | "tinyasr";
+
 export interface ExtensionSettings {
   enabled: boolean;
   autoSkip: boolean;
   showBar: boolean;
   asrFallback: boolean;
+  asrEngine: AsrEngineMode;
   preset: PresetId;
   modelBaseUrl: string;
   asrBaseUrl: string;
+  tinyasrBaseUrl: string;
   packUrl: string;
   // 检测与跳过细节
   skipEndOffsetSec: number; // -3..2，负数提前收尾
@@ -85,12 +89,21 @@ export interface AsrStorageInfo {
   cmvnSizeBytes: number;
 }
 
+export interface TinyAsrStorageInfo {
+  modelReady: boolean;
+  vadReady: boolean;
+  modelSizeBytes: number;
+  vadSizeBytes: number;
+}
+
 export interface EngineStatus {
   webgpu: WebGpuSupportInfo;
   storage: ModelStorageInfo;
   asrStorage: AsrStorageInfo;
+  tinyAsrStorage: TinyAsrStorageInfo;
   sessionLoaded: boolean;
   asrSessionLoaded: boolean;
+  tinyAsrLoaded: boolean;
   downloading: boolean;
   downloadProgress: number; // 0..100
   downloadLabel: string;
@@ -120,6 +133,7 @@ export interface DetectFromAudioInput {
 }
 
 export interface InferRuntimeOptions {
+  asrEngine?: AsrEngineMode;
   asrLanguage?: 0 | 3;
   asrChunkSec?: number;
   asrYieldMs?: number;
@@ -151,6 +165,7 @@ export interface DetectOutput {
   windowCount: number;
   inferMs: number;
   lineCount: number;
+  subtitleLang?: string;
   maxProb: number;
   bucketCounts: Record<string, number>;
   timings: InferTimings;
@@ -217,13 +232,22 @@ export type RuntimeMessage =
   | { type: "DETECT_FROM_AUDIO"; payload: DetectFromAudioInput; reqId: number }
   | { type: "DOWNLOAD_MODELS"; baseUrl: string }
   | { type: "DOWNLOAD_ASR_MODELS"; baseUrl: string }
+  | { type: "DOWNLOAD_TINYASR_MODELS"; baseUrl: string }
   | { type: "DOWNLOAD_PACK"; url: string }
   | { type: "MODEL_UPDATED" }
   | { type: "CLEAR_MODELS" }
   | { type: "CLEAR_ASR_MODELS" }
+  | { type: "CLEAR_TINYASR_MODELS" }
   | { type: "RELEASE_MEMORY" }
   | { type: "CLEAR_CACHE" }
   | { type: "STATUS_UPDATE"; status: EngineStatus }
+  | {
+      type: "DETECT_PROGRESS";
+      bvid: string;
+      cid: string;
+      pct: number;
+      label: string;
+    }
   | { type: "OFFSCREEN_PING" };
 
 export type ContentMessage =

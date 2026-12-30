@@ -6,6 +6,9 @@ import {
   MODEL_FILENAME,
   MODEL_VERSION,
   OPFS_DIR_NAME,
+  TINYASR_MODEL_FILENAME,
+  TINYASR_OPFS_DIR_NAME,
+  TINYASR_VAD_FILENAME,
   TOKENIZER_FILENAME,
 } from "../shared/constants";
 import {
@@ -14,13 +17,20 @@ import {
   type PackManifest,
   readAndValidatePack,
 } from "../shared/pack";
-import type { AsrStorageInfo, ModelStorageInfo } from "../shared/types";
+import type {
+  AsrStorageInfo,
+  ModelStorageInfo,
+  TinyAsrStorageInfo,
+} from "../shared/types";
 
 export type ManagedModelFile = typeof MODEL_FILENAME | typeof TOKENIZER_FILENAME;
 export type ManagedAsrFile =
   | typeof ASR_MODEL_FILENAME
   | typeof ASR_TOKENS_FILENAME
   | typeof ASR_CMVN_FILENAME;
+export type ManagedTinyAsrFile =
+  | typeof TINYASR_MODEL_FILENAME
+  | typeof TINYASR_VAD_FILENAME;
 
 async function getDir(dirName: string): Promise<FileSystemDirectoryHandle> {
   const root = await navigator.storage.getDirectory();
@@ -33,6 +43,10 @@ async function getModelDir(): Promise<FileSystemDirectoryHandle> {
 
 async function getAsrDir(): Promise<FileSystemDirectoryHandle> {
   return getDir(ASR_OPFS_DIR_NAME);
+}
+
+async function getTinyAsrDir(): Promise<FileSystemDirectoryHandle> {
+  return getDir(TINYASR_OPFS_DIR_NAME);
 }
 
 async function getFileMeta(
@@ -289,23 +303,128 @@ export async function clearOpfsAsrModels(): Promise<void> {
   }
 }
 
+export async function getTinyAsrStorageInfo(): Promise<TinyAsrStorageInfo> {
+  const dir = await getTinyAsrDir();
+  const [modelMeta, vadMeta] = await Promise.all([
+    getFileMeta(dir, TINYASR_MODEL_FILENAME),
+    getFileMeta(dir, TINYASR_VAD_FILENAME),
+  ]);
+  return {
+    modelReady: modelMeta.size > 5 * 1024 * 1024, // > 5 MiB
+    vadReady: vadMeta.size > 100 * 1024, // > 100 KiB
+    modelSizeBytes: modelMeta.size,
+    vadSizeBytes: vadMeta.size,
+  };
+}
+
+export async function readTinyAsrFileBuffer(
+  name: ManagedTinyAsrFile
+): Promise<ArrayBuffer> {
+  const dir = await getTinyAsrDir();
+  const handle = await dir.getFileHandle(name);
+  const file = await handle.getFile();
+  return file.arrayBuffer();
+}
+
+export async function writeTinyAsrFileFromBlob(
+  name: ManagedTinyAsrFile,
+  file: Blob,
+  onProgress?: (loaded: number, total: number) => void
+): Promise<number> {
+  const dir = await getTinyAsrDir();
+  const handle = await dir.getFileHandle(name, { create: true });
+  const writable = await handle.createWritable();
+  const total = file.size;
+  let loaded = 0;
+  try {
+    const reader = file.stream().getReader();
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value && value.byteLength > 0) {
+        await writable.write(value);
+        loaded += value.byteLength;
+        onProgress?.(loaded, total);
+      }
+    }
+    await writable.close();
+  } catch (err) {
+    await writable.abort();
+    throw err;
+  }
+  return loaded;
+}
+
+export async function downloadTinyAsrFileToOpfs(
+  url: string,
+  name: ManagedTinyAsrFile,
+  onProgress?: (loaded: number, total: number) => void
+): Promise<number> {
+  const resp = await fetch(url, { cache: "no-store" });
+  if (!resp.ok) {
+    throw new Error(`下载 tinyasr ${name} 失败: HTTP ${resp.status}`);
+  }
+  const total = Number(resp.headers.get("content-length") || 0) || 0;
+  const dir = await getTinyAsrDir();
+  const handle = await dir.getFileHandle(name, { create: true });
+  const writable = await handle.createWritable();
+  let loaded = 0;
+  try {
+    if (resp.body) {
+      const reader = resp.body.getReader();
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value && value.byteLength > 0) {
+          await writable.write(value);
+          loaded += value.byteLength;
+          onProgress?.(loaded, total);
+        }
+      }
+    } else {
+      const buf = await resp.arrayBuffer();
+      await writable.write(buf);
+      loaded = buf.byteLength;
+      onProgress?.(loaded, total || loaded);
+    }
+    await writable.close();
+  } catch (err) {
+    await writable.abort();
+    throw err;
+  }
+  return loaded;
+}
+
+export async function clearOpfsTinyAsrModels(): Promise<void> {
+  const root = await navigator.storage.getDirectory();
+  try {
+    await root.removeEntry(TINYASR_OPFS_DIR_NAME, { recursive: true });
+  } catch {
+    // ignore if directory does not exist
+  }
+}
+
 const TEMP_PACK_NAME = "__bsb_tmp_pack.zip";
 
 function mapRoleToTarget(role: PackFileRole): {
-  isAsr: boolean;
-  fileName: ManagedModelFile | ManagedAsrFile;
+  kind: "sponsor" | "asr" | "tinyasr";
+  fileName: ManagedModelFile | ManagedAsrFile | ManagedTinyAsrFile;
 } {
   switch (role) {
     case "sponsor_model":
-      return { isAsr: false, fileName: MODEL_FILENAME };
+      return { kind: "sponsor", fileName: MODEL_FILENAME };
     case "sponsor_tokenizer":
-      return { isAsr: false, fileName: TOKENIZER_FILENAME };
+      return { kind: "sponsor", fileName: TOKENIZER_FILENAME };
     case "asr_model":
-      return { isAsr: true, fileName: ASR_MODEL_FILENAME };
+      return { kind: "asr", fileName: ASR_MODEL_FILENAME };
     case "asr_tokens":
-      return { isAsr: true, fileName: ASR_TOKENS_FILENAME };
+      return { kind: "asr", fileName: ASR_TOKENS_FILENAME };
     case "asr_cmvn":
-      return { isAsr: true, fileName: ASR_CMVN_FILENAME };
+      return { kind: "asr", fileName: ASR_CMVN_FILENAME };
+    case "tinyasr_model":
+      return { kind: "tinyasr", fileName: TINYASR_MODEL_FILENAME };
+    case "tinyasr_vad":
+      return { kind: "tinyasr", fileName: TINYASR_VAD_FILENAME };
   }
 }
 
@@ -338,8 +457,14 @@ export async function importPackFromBlob(
       }
     };
 
-    if (target.isAsr) {
+    if (target.kind === "asr") {
       await writeAsrFileFromBlob(target.fileName as ManagedAsrFile, entryBlob, onFileProg);
+    } else if (target.kind === "tinyasr") {
+      await writeTinyAsrFileFromBlob(
+        target.fileName as ManagedTinyAsrFile,
+        entryBlob,
+        onFileProg
+      );
     } else {
       await writeOpfsFileFromBlob(target.fileName as ManagedModelFile, entryBlob, onFileProg);
     }

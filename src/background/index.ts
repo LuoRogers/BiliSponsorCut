@@ -106,7 +106,11 @@ chrome.runtime.onMessage.addListener(
     sendResponse: (resp: OffscreenResponse) => void
   ) => {
     // 忽略发往 offscreen 或状态广播
-    if (msg.__target === "offscreen" || msg.type === "STATUS_UPDATE") {
+    if (
+      msg.__target === "offscreen" ||
+      msg.type === "STATUS_UPDATE" ||
+      msg.type === "DETECT_PROGRESS"
+    ) {
       return false;
     }
 
@@ -116,10 +120,12 @@ chrome.runtime.onMessage.addListener(
       msg.type === "DETECT_FROM_AUDIO" ||
       msg.type === "DOWNLOAD_MODELS" ||
       msg.type === "DOWNLOAD_ASR_MODELS" ||
+      msg.type === "DOWNLOAD_TINYASR_MODELS" ||
       msg.type === "DOWNLOAD_PACK" ||
       msg.type === "MODEL_UPDATED" ||
       msg.type === "CLEAR_MODELS" ||
       msg.type === "CLEAR_ASR_MODELS" ||
+      msg.type === "CLEAR_TINYASR_MODELS" ||
       msg.type === "RELEASE_MEMORY" ||
       msg.type === "CLEAR_CACHE"
     ) {
