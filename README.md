@@ -5,7 +5,7 @@
 **基于本地 WebGPU FP16 推理的 B 站商单（`sponsor`）检测与跳过扩展**
 
 使用 **Chrome Manifest V3 + `onnxruntime-web`** 在浏览器端本地运行推理流水线：
-**`mmbert-small-v5-pruned` 商单检测** + **可选 `SenseVoiceSmall` WebGPU ASR 无字幕兜底**
+**`mmbert-small-v8-pruned`（或超轻量 `mmbert-tiny-v7-pruned`）商单检测** + **可选 `SenseVoiceSmall` / `tinyasr` 无字幕兜底**
 
 ![Manifest V3](https://img.shields.io/badge/Chrome-Manifest%20V3-4285F4?logo=googlechrome&logoColor=white)
 ![WebGPU](https://img.shields.io/badge/Inference-WebGPU%20FP16-22C55E)
@@ -53,7 +53,8 @@ flowchart LR
 ## 核心特性
 
 - **双模型本地 WebGPU FP16 推理**
-  - **主检测模型**：`mmbert-small-v5-pruned`（基于 `jhu-clsp/mmBERT-small`，140M 参数双向 ModernBERT 编码器，经双老师软标签蒸馏及 BPE 词表裁剪 `256,000 → 97,522`，原生 `eager` FP16 权重 `152.6 MiB` + 分词器 `4.46 MiB`）。
+  - **主检测模型（旗舰 `22L`）**：`mmbert-small-v8-pruned`（基于 `jhu-clsp/mmBERT-small`，经 `BAAI/bge-m3` + `mmBERT-v5` + `RoBERTa-large-v6` 三架构软标签蒸馏及无损 BPE 词表裁剪 `256,000 → 97,522`，原生 `eager` FP16 权重 **`160.1 MB`** + 分词器 **`4.68 MB`**）。
+  - **可选轻量模型（极速 `6L`）**：[`mmbert-tiny-v7-pruned`](https://huggingface.co/LuoRogers/bilisponsorcut-mmbert-tiny)（层数砍至 6 层，原生 `eager` FP16 仅 **`98.35 MB`**、`INT8` 仅 **`60.44 MB`**，速度 **`3.2×`**）。
 - **双引擎无字幕 ASR 兜底**：
   - **`SenseVoiceSmall` FP16（WebGPU）**：`448.4 MiB`，纯 TypeScript 实现 Kaldi 80 维 FBank + LFR(7,6) + CMVN + CTC 解码，约 `15s` 静音切分，速度极快（~111× 实时）、中文精度高。
   - **`tinyasr`（WASM 多线程 CPU）**：[`dkaraush/tinyasr`](https://github.com/dkaraush/tinyasr) INT4 Zipformer，仅 **`35.5 MiB`（`zh.tzf.gz`）+ `1.85 MiB`（`silero_vad.onnx.gz`）**，内置 `tinyasr-mt-relaxed.wasm` 线程池（支持 `SharedArrayBuffer` 多线程与单线程自动降级），**零 GPU 争抢、内存极低**；在设置中支持 `自动 (优先 WebGPU)` / `SenseVoice (WebGPU)` / `tinyasr (WASM)` 切换。
@@ -77,7 +78,19 @@ flowchart LR
 
 ## 实测基准
 
-### 1. 商单检测模型（445 个冻结未见测试视频，RTX 3060 同台）
+### 0. 最新多代模型大样本对比（`1,446` 视频 / `1,205` 段广告，RTX 3060 同脚本 FP16）
+
+评测条件：`VAL (1,001v, 975 段广告)` + `TEST (445v, 230 段广告, 233 个纯负视频)`，全部使用原生 `eager` FP16；滞回双阈值（Hysteresis）参数**仅在 `VAL` 上调优**，再原封不动盲测 `TEST @VAL`。
+
+| 模型 | 层数 | `FP16` / `INT8` | `1,446v` 耗时 | `VAL` 最佳 `sF1` (高/低/间隔) | `TEST @VAL` 盲测 `sF1` | `ALL (1,446v)` `sF1` | `ALL` 纯负误报 |
+| --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`mmbert-small-v8-pruned`** *(主力 `main`)* | `22L` | `160.1 / 120.1 MB` | `143.4s` | **`0.9690`** (`0.80/0.60/18s`) | **`0.9128`** | **`0.9585`** | `5 / 269` |
+| `mmbert-small-v7-pruned` *(Tag)* | `22L` | `160.1 / 120.1 MB` | `146.2s` | `0.9684` (`0.90/0.70/18s`) | `0.9050` | `0.9566` (`0.9576` 最佳) | **`3 / 269`** |
+| `mmbert-small-v5-pruned` *(Tag)* | `22L` | `160.1 / 120.1 MB` | `144.0s` | `0.9679` (`0.90/0.50/18s`) | `0.9045` | `0.9562` | `4 / 269` |
+| **`mmbert-tiny-v7-pruned`** *(轻量 `main`)* | **`6L`** | **`98.35 / 60.44 MB`** | **`44.8s`** | **`0.9559`** (`0.85/0.40/18s`) | `0.9087` | **`0.9470`** | `5 / 269` |
+| `mmbert-tiny-v8-pruned` *(Tag)* | **`6L`** | **`98.35 / 60.44 MB`** | **`44.6s`** | `0.9523` (`0.85/0.50/18s`) | `0.9107` | `0.9444` (`0.9458` 最佳) | `6 / 269` |
+
+### 1. 商单检测模型（445 个冻结未见测试视频，历史单阈值基准）
 
 评测条件：同一份冻结测试集（`212` 个含商单视频 / `233` 个无商单标注视频，共 `230` 个商单片段），`onnxruntime-gpu`，`batch_size = 16`，`CUDAExecutionProvider`，按序列长度排序分批；各项指标取各模型在验证网格（`thr / merge_gap / min_dur`）上的最优 `sF1` 配置。
 
@@ -150,35 +163,82 @@ npm run build
 
 扩展本身不包含大模型权重，首次使用需要把模型导入到浏览器本地存储（OPFS）。**导入一次即可永久保存**，之后每次打开浏览器都不用重新下载。
 
-#### A. 必需：商单检测主模型（约 `157 MiB`）
+#### A. 必需：商单检测主模型（从下面选一个，**直接复制链接粘贴即可**）
 
-- **去哪里下载**：Hugging Face 模型仓库 [`LuoRogers/bilisponsorcut-mmbert-small`](https://huggingface.co/LuoRogers/bilisponsorcut-mmbert-small)（国内网络可将网址中的 `huggingface.co` 替换为 `hf-mirror.com`）。
-- **只需要下载这 2 个文件**：
-  | 文件路径 | 大小 | 说明 |
-  | --- | :---: | --- |
-  | `onnx/model.fp16.onnx` | `152.6 MiB` | 主检测模型权重（WebGPU FP16） |
-  | `tokenizer.json` | `4.46 MiB` | 分词器词表 |
+##### 1. 先选你要哪个模型：
 
-> ⚠️ 仓库里的 `model.fp32.onnx` 和 `model.int8.onnx` 是给其他端（桌面 GPU/CPU 或移动端）准备的，**当前浏览器扩展只用 `model.fp16.onnx`，不要下错。**
+| 模型 | 特点 | 下载体积（`FP16`） | 适合谁 | `1,446v` 综合 F1 | 纯负误报 |
+| --- | --- | :---: | --- | :---: | :---: |
+| **`mmbert-small-v8-pruned`** ⭐ **默认推荐** | 综合最强、最稳，三架构大模型蒸馏 | `160.1 MB` | 绝大多数桌面用户（独显/主流核显） | **`0.9585`** | `5 / 269` |
+| **`mmbert-small-v7-pruned`** | 纯负样本误报最低，更不容易误跳正片 | `160.1 MB` | 最怕误跳正片的稳健用户 | `0.9576` | **`3 / 269`** |
+| **`mmbert-tiny-v7-pruned`** ⚡ **极速轻量** | **速度快 `3.2 倍`、体积小 40%** | **`98.35 MB`** | 老电脑 / 核显 / 网速慢 / 追求秒开 | `0.9470` | `5 / 269` |
+| **`mmbert-tiny-v8-pruned`** | 6 层轻量版，盲测召回略高 | **`98.35 MB`** | 想尝鲜轻量版的桌面用户 | `0.9458` | `4 / 269` |
+| **`mmbert-small-v5-pruned`** | 上一代旧版（保留兼容） | `160.1 MB` | 仅需复现旧版结果时使用 | `0.9565` | `4 / 269` |
 
-**导入方式二选一：**
+##### 2. 直接复制对应的完整目录链接（填进扩展 → 高级 →「主模型目录 URL」）：
 
-- **方式一：在扩展里一键下载（推荐）**
+- **`mmbert-small-v8-pruned`（默认推荐，最强）**
+  - 国际直连：
+    ```text
+    https://huggingface.co/LuoRogers/bilisponsorcut-mmbert-small/resolve/main
+    ```
+  - 国内镜像：
+    ```text
+    https://hf-mirror.com/LuoRogers/bilisponsorcut-mmbert-small/resolve/main
+    ```
+
+- **`mmbert-small-v7-pruned`（极低误报）**
+  - 国际直连：
+    ```text
+    https://huggingface.co/LuoRogers/bilisponsorcut-mmbert-small/resolve/v7-pruned
+    ```
+  - 国内镜像：
+    ```text
+    https://hf-mirror.com/LuoRogers/bilisponsorcut-mmbert-small/resolve/v7-pruned
+    ```
+
+- **`mmbert-tiny-v7-pruned`（极速轻量，推荐 6 层）**
+  - 国际直连：
+    ```text
+    https://huggingface.co/LuoRogers/bilisponsorcut-mmbert-tiny/resolve/main
+    ```
+  - 国内镜像：
+    ```text
+    https://hf-mirror.com/LuoRogers/bilisponsorcut-mmbert-tiny/resolve/main
+    ```
+
+- **`mmbert-tiny-v8-pruned`（6 层备选）**
+  - 国际直连：
+    ```text
+    https://huggingface.co/LuoRogers/bilisponsorcut-mmbert-tiny/resolve/tiny-v8-pruned
+    ```
+  - 国内镜像：
+    ```text
+    https://hf-mirror.com/LuoRogers/bilisponsorcut-mmbert-tiny/resolve/tiny-v8-pruned
+    ```
+
+- **`mmbert-small-v5-pruned`（上一代旧版）**
+  - 国际直连：
+    ```text
+    https://huggingface.co/LuoRogers/bilisponsorcut-mmbert-small/resolve/v5-pruned
+    ```
+  - 国内镜像：
+    ```text
+    https://hf-mirror.com/LuoRogers/bilisponsorcut-mmbert-small/resolve/v5-pruned
+    ```
+
+##### 3. 导入步骤（二选一）：
+
+- **方式一：在扩展里一键下载（最简单，推荐）**
   1. 点击工具栏的 **BiliSponsorCut** 图标打开面板。
   2. 在「模型」卡片底部点击展开 **「高级」**。
-  3. 找到 **「主模型目录 URL」** 输入框，确认地址为：
-     ```text
-     https://huggingface.co/LuoRogers/bilisponsorcut-mmbert-small/resolve/main
-     ```
-     *（国内网络可改为 `https://hf-mirror.com/LuoRogers/bilisponsorcut-mmbert-small/resolve/main`）*
+  3. 把上面选好的**任意一条完整链接**粘贴进 **「主模型目录 URL」** 输入框。
   4. 点击右侧 **「下载」**，等待进度条走到 `100%`。
 
-- **方式二：先手动下载，再本地导入（网络不稳时推荐）**
-  1. 在电脑上用浏览器或下载工具下载上面 2 个文件（`model.fp16.onnx` 和 `tokenizer.json`）。
-  2. 点击扩展图标 → 展开 **「高级」**。
-  3. 在 `mmBERT` / `tokenizer` 下方：
-     - 点击 **「模型」**，选中刚下载的 `model.fp16.onnx`；
-     - 点击 **「词表」**，选中刚下载的 `tokenizer.json`。
+- **方式二：先手动下载，再本地导入（网络不稳时使用）**
+  1. 打开仓库网页下载 `onnx/model.fp16.onnx` 和 `tokenizer.json` 这 2 个文件（`small` 仓：[`bilisponsorcut-mmbert-small`](https://huggingface.co/LuoRogers/bilisponsorcut-mmbert-small)；`tiny` 仓：[`bilisponsorcut-mmbert-tiny`](https://huggingface.co/LuoRogers/bilisponsorcut-mmbert-tiny)）。
+  2. > ⚠️ 仓库里的 `model.fp32.onnx` 和 `model.int8.onnx` 是给其他端（基准参考 / Android / CPU WASM）准备的，**浏览器扩展只用 `model.fp16.onnx`，不要下错。**
+  3. 点击扩展图标 → 展开 **「高级」** → 分别点 **「模型」** 选 `model.fp16.onnx`、点 **「词表」** 选 `tokenizer.json`。
 
 完成后，「模型」卡片里的 **主模型** 状态不再显示 `—` / `未导入`，即代表导入成功。
 
@@ -217,11 +277,11 @@ npm run build
 - **启用检测**：总开关，关闭后不再自动识别。
 - **自动跳过**：控制是自动跳过还是仅高亮提示。
 - **ASR 兜底**：遇到无字幕视频时是否启用本地 `SenseVoiceSmall` 转写（需先完成上面 B 步骤导入 ASR 模型）。
-- **灵敏度**：
-  - **均衡（`0.75`，默认）**：综合准确率与召回率最优。
-  - **稳健（`0.85`）**：更保守一些，减少误判。
-  - **严谨（`0.93`）**：宁漏勿误，尽量避免误跳正片。
-  - *切换后立即生效，不会重新跑模型。*
+- **灵敏度（滞回双阈值）**：
+  - **均衡（默认，`0.80 / 0.70`）**：高阈值防误报、低阈值保边界，综合表现最佳。
+  - **稳健（`0.90 / 0.50`）**：更保守一些，进一步减少误判。
+  - **严谨（`0.95 / 0.50`）**：宁漏勿误，尽量避免误跳正片。
+  - *注：切换后立即生效，不会重新跑模型；不同模型的最甜阈值见对应 HF 仓库 `bsc_config.json`。*
 - **重检**：手动对当前视频重新推理一次。
 - **释放**：立刻释放显存/内存中的模型（不点也会自动回收：主模型闲置 2 分钟、ASR 模型闲置 1 分钟）。
 - **清缓存**：清空本地保存的视频行级概率缓存（不会删模型，放心点）。
@@ -307,11 +367,12 @@ extension/
 - **原 BilibiliSponsorBlock / SponsorBlock 公共历史标注库**（`CC BY-NC-SA 4.0`）—— 感谢所有早期无偿贡献标注的社区观众
 - **B 站官方 / AI 字幕** —— 仅用于模型训练，字幕著作权归各创作者所有，本项目不予分发
 - **CNB（Cloud Native Build）** —— 批量无字幕视频音频 ASR 转写支持
-- **DeepSeek** 与 **智谱 GLM（GLM-5.3-Flash）** —— 辅助争议片段核校与数据清洗
+- **DeepSeek**、**智谱 GLM（GLM-5.3-Flash）** 与 **Dots API** —— 辅助争议片段核校与数据清洗
 
 ### 模型基座与开源参考
 - [`jhu-clsp/mmBERT-small`](https://huggingface.co/jhu-clsp/mmBERT-small)（MIT）—— 端侧主检测模型基座
-- [`hfl/chinese-roberta-wwm-ext-large`](https://huggingface.co/hfl/chinese-roberta-wwm-ext-large)（Apache-2.0）—— 双老师蒸馏中的中文教师模型基座
+- [`BAAI/bge-m3`](https://huggingface.co/BAAI/bge-m3)（MIT）—— 三架构蒸馏中的长上下文（1024）异构教师模型基座
+- [`hfl/chinese-roberta-wwm-ext-large`](https://huggingface.co/hfl/chinese-roberta-wwm-ext-large)（Apache-2.0）—— 蒸馏中的中文教师模型基座
 - [`FunAudioLLM/SenseVoiceSmall`](https://github.com/FunAudioLLM/SenseVoice) —— 可选浏览器端 WebGPU 高精无字幕 ASR 兜底模型
 - [`dkaraush/tinyasr`](https://github.com/dkaraush/tinyasr)（Telegram 开源）—— 可选浏览器端轻量多线程 WASM 无字幕 ASR 兜底引擎与 INT4 Zipformer 中文模型
 - [`wrinkle1146/BSB-Subtitle-Sponsor-Detector`](https://huggingface.co/wrinkle1146/BSB-Subtitle-Sponsor-Detector)（MIT）—— 评测基准对照，以及 ModernBERT 端侧拼接与选择性量化思路参考
