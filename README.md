@@ -261,6 +261,22 @@ npm run build
     *（国内网络可改为 `https://hf-mirror.com/LuoRogers/sensevoice-small-webgpu-fp16/resolve/main`）* → 点击右侧 **「下载」**。
   - **方式二：手动本地导入**：先下载上面 3 个文件到电脑 → 展开 **「高级」** → 找到 `ASR` 区域 → 分别点击 **「模型」**、**「tokens」**、**「cmvn」** 选择对应文件。
 
+#### B2. 可选：轻量无字幕 ASR 兜底模型（`tinyasr` WASM CPU，仅 `37.4 MiB`）
+
+如果你没有独显、不想让 `SenseVoiceSmall` 占 GPU 或觉得 `448 MiB` 太大，推荐导入 **`tinyasr`**（纯 CPU 多线程 WASM，**0 GPU 占用**，压缩下载仅 **`37.4 MiB`**；上游来自 [`dkaraush/tinyasr`](https://github.com/dkaraush/tinyasr)）：
+
+- **仓库**：[`LuoRogers/tinyasr-zh-wasm`](https://huggingface.co/LuoRogers/tinyasr-zh-wasm)（包含 `zh.tzf.gz` `35.52 MiB` 与 `silero_vad.onnx.gz` `1.85 MiB`）
+- **一键下载 URL（展开「高级」→ `tinyasr` 目录 URL，直接复制粘贴）**：
+  - 国际直连：
+    ```text
+    https://huggingface.co/LuoRogers/tinyasr-zh-wasm/resolve/main
+    ```
+  - 国内镜像：
+    ```text
+    https://hf-mirror.com/LuoRogers/tinyasr-zh-wasm/resolve/main
+    ```
+- **手动本地导入**：下载 `zh.tzf.gz` 和 `silero_vad.onnx.gz` → 展开 **「高级」** → 在 `tinyasr` 区域分别点对应按钮选择文件。
+
 #### C. 整合包 `.zip` 导入（如果手头有打包好的整合包）
 
 面板主界面的 **「导入整合包 (.zip)」** 按钮和 **「整合包 .zip URL」** 输入框支持一次性流式导入主模型（及可选的 ASR 模型），仅兼容 `bsb-model-pack` 清单格式的 `.zip` 包。
